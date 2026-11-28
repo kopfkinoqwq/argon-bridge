@@ -1,5 +1,5 @@
 /**
- * Neon Bridge v4.0.2 - Content Script for https://gemini.google.com/*
+ * Neon Bridge v4.1.0 - Content Script for https://gemini.google.com/*
  * Full-Duplex Autonomous Agent Bus, Zero-Touch Clipboard, O(1) Watchdog & Entropy Guard
  * Features:
  * 1. Top-right HUD displaying connection state + active [Project <-> Chat ID] badge
@@ -169,7 +169,7 @@
         <div class="text-col">
           <div class="title-row">
             <span class="title" id="title">Neon Bridge</span>
-            <span class="version-badge">v4.0.2</span>
+            <span class="version-badge">v4.1.0</span>
             <span class="project-badge" id="badge">${initialChatId ? '#' + initialChatId.slice(0, 8) : 'New Chat'}</span>
           </div>
           <span class="detail" id="detail">初始化中...</span>
@@ -1473,12 +1473,12 @@
   /**
    * 若需要新建会话但当前页面已有历史对话记录，尝试点击页面左上角的“发起新对话 (New chat)”按钮
    */
-  async function ensureCleanNewChatIfRequired(forceNewChat) {
-    if (!forceNewChat) return;
+  async function ensureCleanNewChatIfRequired(forceNewChat, allowFullNavFallback = true) {
+    if (!forceNewChat) return true;
     const existingResponses = getModelResponseElements();
     const currentCid = getCurrentChatIdFromUrl();
     if (existingResponses.length === 0 && !currentCid) {
-      return;
+      return true;
     }
 
     const newChatSelectors = [
@@ -1496,16 +1496,24 @@
       const btn = document.querySelector(sel);
       if (btn && btn.offsetParent !== null) {
         btn.click();
-        await sleep(800);
-        return;
+        const start = Date.now();
+        while (Date.now() - start < 2500) {
+          await sleep(150);
+          if (getModelResponseElements().length === 0 && !getCurrentChatIdFromUrl()) {
+            return true;
+          }
+        }
+        if (getModelResponseElements().length === 0) {
+          return true;
+        }
       }
     }
 
-    // 强效兜底：直接跳转到 /app 根路径开启全新纯净对话
-    if (currentCid) {
+    if (allowFullNavFallback && currentCid) {
       window.location.href = 'https://gemini.google.com/app';
       await sleep(1500);
     }
+    return getModelResponseElements().length === 0;
   }
 
   async function injectPromptAndSend(promptText) {
@@ -2284,8 +2292,10 @@
           }
           try {
             telemetry.domNodes = document.getElementsByTagName('*').length;
+            telemetry.responseCount = getModelResponseElements().length;
           } catch (_) {
             telemetry.domNodes = 0;
+            telemetry.responseCount = 0;
           }
           return { status: 'COMPLETED', telemetry };
         }
@@ -2320,8 +2330,29 @@
       await waitForInputReady(20000);
       await waitForHistorySettled(2500);
 
-      if (task.forceNewChat) {
-        await ensureCleanNewChatIfRequired(true);
+      // 实时反膨胀熔断守卫：即使未显式传 --new-chat，只要当前网页已达 >= 10 轮或 >= 12000 DOM 节点，立刻自动换新对话！
+      const liveRespCount = getModelResponseElements().length;
+      const liveDomCount = document.getElementsByTagName('*').length;
+      const hitLiveBloat = !task.forceNewChat && !task.preventAutoNewChat && (liveRespCount >= 10 || liveDomCount >= 12000);
+
+      if (task.forceNewChat || hitLiveBloat) {
+        if (hitLiveBloat) {
+          reportStatus(
+            '♻️ 检测到对话过长',
+            `当前页面已有 ${liveRespCount} 轮 / ${liveDomCount} DOM 节点，自动开启全新纯净会话防止变慢...`
+          );
+        }
+        const cleanedInPlace = await ensureCleanNewChatIfRequired(true, false);
+        if (!cleanedInPlace) {
+          // 若页面无法 SPA 切换为新会话，交由 background.js 保存任务并整页跳转至 /app，绝不丢失本次提问！
+          isProcessingTask = false;
+          currentActiveTaskId = null;
+          sendMessageToBackground({
+            type: 'REQUEST_NEW_CHAT_NAV',
+            taskPayload: task,
+          });
+          return;
+        }
         await waitForInputReady(10000);
       }
 
@@ -2458,14 +2489,14 @@
         isNeonQuotaExhausted = false;
       }
 
-      // 会话过长探测（DOM 膨胀预警）：若当前会话回复卡片 >= 12，且未在提问中，在 HUD 提示优化
+      // 会话过长探测（DOM 膨胀预警）：若当前会话回复卡片 >= 8，在 HUD 提示（>= 10 轮或 >= 12k 节点将在下次提问时自动新开）
       const responseCount = getModelResponseElements().length;
-      if (responseCount >= 12 && !isNeonQuotaExhausted) {
+      if (responseCount >= 8 && !isNeonQuotaExhausted) {
         const cid = getCurrentChatIdFromUrl();
         updateHud(
           'STANDBY',
           'Neon Bridge: 待命中',
-          `当前会话已积累 ${responseCount} 条对话 (DOM 较重)，建议点击“新开会话”`,
+          `当前会话已积累 ${responseCount} 条对话（达 10 轮将自动换新防变慢）`,
           cid ? `#${cid.slice(0, 6)} ⚠️` : 'OVERLOAD ⚠️'
         );
       }

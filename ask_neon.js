@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * neon-bridge v4.0: Local CLI, 1:1 Session Router & Dual-Mode Fallback Policy Switch
+ * neon-bridge v4.1: Local CLI, Smart Session Isolation, Anti-Bloat Auto-Rotation & Fallback Switch
  * Port: 17420 (127.0.0.1)
  * Target Web Model: Gemini 4 Neon (with Neno compatibility fallback)
  *
@@ -205,13 +205,27 @@ function detectProjectContext(options) {
   const globalEntry = registry.projects[projectKey] || null;
 
   let chatId = null;
+  let previousChatId = null;
+  if (options.chatId) {
+    previousChatId = normalizeChatId(options.chatId);
+  } else if (localConfig && localConfig.chatId) {
+    previousChatId = normalizeChatId(localConfig.chatId);
+  } else if (globalEntry && globalEntry.chatId) {
+    previousChatId = normalizeChatId(globalEntry.chatId);
+  }
+
   if (!options.newChat) {
-    if (options.chatId) {
-      chatId = normalizeChatId(options.chatId);
-    } else if (localConfig && localConfig.chatId) {
-      chatId = normalizeChatId(localConfig.chatId);
-    } else if (globalEntry && globalEntry.chatId) {
-      chatId = normalizeChatId(globalEntry.chatId);
+    chatId = previousChatId;
+  }
+
+  // 反膨胀自动轮转：当连续同一会话达到硬水位（默认 >=10 轮 或 >=12000 DOM 节点 或 >=80000 字符），自动静默抛弃旧会话开启全新纯净对话
+  const savedMetrics = (localConfig && localConfig.metrics) || (globalEntry && globalEntry.metrics) || null;
+  let autoRotatedReason = null;
+  if (chatId && !options.newChat && !options.keepChat && typeof checkWatermarks === 'function' && savedMetrics) {
+    const wm = checkWatermarks(savedMetrics);
+    if (wm.hitHard) {
+      autoRotatedReason = wm.reason;
+      chatId = null;
     }
   }
 
@@ -247,8 +261,11 @@ function detectProjectContext(options) {
     localConfig,
     globalConfig,
     chatId,
+    previousChatId,
     chatUrl: buildChatUrl(chatId),
-    isNewChat: Boolean(options.newChat || !chatId),
+    isNewChat: Boolean(options.newChat || autoRotatedReason || !chatId),
+    autoRotatedReason,
+    savedMetrics,
     effectiveFallbackPolicy,
     fallbackPolicySource,
     projectPolicy: projectPolicy || null,
@@ -276,10 +293,15 @@ function persistProjectSession(ctx, chatId, chatUrl, customFallbackPolicy = unde
       ? customFallbackPolicy
       : normalizeFallbackPolicy(existingLocal.fallbackPolicy) || ctx.projectPolicy || undefined;
 
-  const prevMetrics = existingLocal.metrics || {
+  const isFreshSession =
+    Boolean(extraMetrics && extraMetrics.resetMetrics) ||
+    Boolean(cleanId && existingLocal.chatId && cleanId !== existingLocal.chatId);
+
+  const prevMetrics = !isFreshSession && existingLocal.metrics ? existingLocal.metrics : {
     turnCount: 0,
     cumulativeChars: 0,
     lastDomNodes: 0,
+    lastResponseCount: 0,
     lastUpdated: nowIso,
   };
   const updatedMetrics = extraMetrics
@@ -287,12 +309,13 @@ function persistProjectSession(ctx, chatId, chatUrl, customFallbackPolicy = unde
         turnCount: (prevMetrics.turnCount || 0) + (extraMetrics.addTurn ? 1 : 0),
         cumulativeChars: (prevMetrics.cumulativeChars || 0) + (extraMetrics.addChars || 0),
         lastDomNodes: extraMetrics.domNodes || prevMetrics.lastDomNodes || 0,
+        lastResponseCount: extraMetrics.responseCount || prevMetrics.lastResponseCount || 0,
         lastUpdated: nowIso,
       }
     : existingLocal.metrics;
 
   const record = {
-    schemaVersion: '4.0.0',
+    schemaVersion: '4.1.0',
     projectKey: ctx.projectKey,
     projectName: ctx.projectName,
     projectPath: ctx.workDir,
@@ -473,7 +496,9 @@ function printHelp() {
   --status, -s        查看当前项目的会话绑定详情与生效的回退策略开关状态
   --project, -P       指定项目名称
   --cwd, -C           指定目标项目根目录路径
-  --new-chat, -N      强制为当前项目创建新的 Gemini 会话并更新绑定
+  --new-chat, -N      开启全新纯净 Gemini 会话并更新绑定（新问题/新任务必传）
+  --continue, -c      延续当前绑定会话进行追问（超限仍受 10 轮/12k DOM 自动换新保护）
+  --keep-chat         临时禁止本轮自动换新
   --bind              手动绑定指定的 Gemini Chat URL 或 Chat ID 到当前项目
   --list, -l          列出全局配置及所有已绑定的项目会话映射
   --file, -f          从指定文件读取提问内容
@@ -496,6 +521,7 @@ function parseArgs(argv) {
     cwd: null,
     chatId: null,
     newChat: false,
+    keepChat: false,
     bindTarget: null,
     listOnly: false,
     statusOnly: false,
@@ -525,6 +551,10 @@ function parseArgs(argv) {
       config.chatId = args[++i];
     } else if (arg === '--new-chat' || arg === '-N' || arg === '--reset') {
       config.newChat = true;
+    } else if (arg === '--continue' || arg === '-c') {
+      config.newChat = false;
+    } else if (arg === '--keep-chat') {
+      config.keepChat = true;
     } else if (arg === '--bind') {
       config.bindTarget = args[++i];
     } else if (arg === '--list' || arg === '-l' || arg === '--list-sessions') {
@@ -679,9 +709,14 @@ function main() {
 
   wss.on('listening', () => {
     logInfo(`本地 WebSocket 服务已启动: ws://127.0.0.1:${config.port}`);
+    if (projectCtx.autoRotatedReason) {
+      logWarn(
+        `♻️ [Neon-Entropy-Guard] 原会话 (${projectCtx.previousChatId}) 已超防膨胀阈值 (${projectCtx.autoRotatedReason})，自动静默抛弃并开启全新纯净对话！`
+      );
+    }
     logInfo(
       `项目: [${projectCtx.projectName}] | 目标模型: [${targetModel}] | 会话: ${
-        projectCtx.isNewChat ? '新建专属会话 (New Chat)' : projectCtx.chatUrl
+        projectCtx.isNewChat ? '新建纯净会话 (New Chat)' : projectCtx.chatUrl
       }`
     );
     logInfo(
@@ -717,6 +752,7 @@ function main() {
           chatId: projectCtx.chatId,
           chatUrl: projectCtx.chatUrl,
           forceNewChat: probeRound === 0 ? projectCtx.isNewChat : false,
+          preventAutoNewChat: Boolean(config.keepChat),
           model: targetModel,
           thinkingLevel: config.thinkingLevel,
           timeoutMs,
@@ -817,6 +853,11 @@ function main() {
               addTurn: true,
               addChars: markdown.length,
               domNodes: msg.telemetry?.domNodes || 0,
+              responseCount: msg.telemetry?.responseCount || 0,
+              resetMetrics: Boolean(
+                probeRound === 0 &&
+                (projectCtx.isNewChat || (returnedChatId && projectCtx.previousChatId && returnedChatId !== projectCtx.previousChatId))
+              ),
             }
           );
           if (savedRecord && returnedChatId && (projectCtx.isNewChat || projectCtx.chatId !== savedRecord.chatId)) {
@@ -824,17 +865,22 @@ function main() {
           }
         }
 
-        // 检查会话熵减水位线 (Entropy-Guard)
+        // 检查会话防膨胀水位线 (Entropy-Guard v4.1)
         if (typeof checkWatermarks === 'function') {
           const updatedLocal = loadLocalProjectConfig(projectCtx.localConfigPath);
           const watermarkStatus = checkWatermarks({
             turnCount: updatedLocal?.metrics?.turnCount || 1,
+            responseCount: msg.telemetry?.responseCount || updatedLocal?.metrics?.lastResponseCount || 1,
             domNodes: msg.telemetry?.domNodes || 0,
             cumulativeChars: updatedLocal?.metrics?.cumulativeChars || markdown.length,
           });
-          if (watermarkStatus.hitSoft) {
+          if (watermarkStatus.hitHard) {
             logWarn(
-              `♻️ [Neon-Entropy-Guard] 当前会话已触达软水位线 (${watermarkStatus.reason})。建议在合适时机使用 --new-chat 触发架构状态交接！`
+              `♻️ [Neon-Entropy-Guard] 本次回复后会话已达硬水位 (${watermarkStatus.reason})，下次提问将自动静默换新纯净会话防止输出变慢！`
+            );
+          } else if (watermarkStatus.hitSoft) {
+            logWarn(
+              `♻️ [Neon-Entropy-Guard] 当前会话已接近换新阈值 (${watermarkStatus.reason})。`
             );
           }
         }

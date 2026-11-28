@@ -1,5 +1,5 @@
 /**
- * Neon Bridge v4.0.0 - Background Service Worker & Stateful Session Router
+ * Neon Bridge v4.1.0 - Background Service Worker & Stateful Session Router
  * Handles:
  * 1. Persistent WebSocket link to ws://127.0.0.1:17420
  * 2. 1:1 Project-to-Chat Tab Routing (multi-tab matching or single-tab URL switching)
@@ -221,14 +221,16 @@ async function routeAndExecuteTask(taskPayload) {
     return;
   }
 
-  // 情况 2：新项目首次提问 或 显式指定 --new-chat
+  // 情况 2：新项目首次提问、过长自动轮转或显式指定 --new-chat
   const activeTab = tabs.find((t) => t.active) || tabs[0];
 
-  // 如果当前标签页已经是干净的 /app 新会话页且没有强制刷新需求，先交由 content.js 判断或直接新建
-  if (isCleanNewChatUrl(activeTab.url) && !taskPayload.forceNewChat) {
+  // 如果当前标签页已经是干净的 /app 新会话页（无 chatId），直接派发给 content.js，避免 Chrome 对同 URL tabs.update 不触发 onUpdated
+  if (isCleanNewChatUrl(activeTab.url)) {
     sendToLocalCli({
       type: 'STATUS',
-      status: `正在为项目 [${projectLabel}] 初始化专属新会话...`,
+      status: taskPayload.forceNewChat
+        ? `正在当前新会话窗口发起纯净提问 [${projectLabel}]...`
+        : `正在为项目 [${projectLabel}] 初始化专属新会话...`,
       detail: 'https://gemini.google.com/app',
     });
     await dispatchTaskToTab(activeTab.id, taskPayload);
@@ -247,6 +249,14 @@ async function routeAndExecuteTask(taskPayload) {
     taskPayload,
     createdAt: Date.now(),
   };
+
+  setTimeout(() => {
+    if (pendingNavigationTask && pendingNavigationTask.tabId === activeTab.id) {
+      const taskToRun = pendingNavigationTask.taskPayload;
+      pendingNavigationTask = null;
+      dispatchTaskToTab(activeTab.id, taskToRun);
+    }
+  }, 3500);
 
   await chrome.tabs.update(activeTab.id, { url: 'https://gemini.google.com/app' });
 }
@@ -442,6 +452,33 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.type === 'FORCE_RECONNECT') {
       broadcastWsState('CONNECTING', '正在手动重连 ws://127.0.0.1:17420...');
       connectWebSocket(true);
+      return;
+    }
+
+    if (msg.type === 'REQUEST_NEW_CHAT_NAV' && msg.taskPayload) {
+      const targetTabId = tabId;
+      if (targetTabId) {
+        pendingNavigationTask = {
+          tabId: targetTabId,
+          taskPayload: { ...msg.taskPayload, forceNewChat: true, chatId: null },
+          createdAt: Date.now(),
+        };
+        sendToLocalCli({
+          type: 'STATUS',
+          status: '会话过长触发自动换新',
+          detail: '正在切换至全新干净 https://gemini.google.com/app 会话...',
+        });
+        setTimeout(() => {
+          if (pendingNavigationTask && pendingNavigationTask.tabId === targetTabId) {
+            const taskToRun = pendingNavigationTask.taskPayload;
+            pendingNavigationTask = null;
+            dispatchTaskToTab(targetTabId, taskToRun);
+          }
+        }, 3500);
+        try {
+          await chrome.tabs.update(targetTabId, { url: 'https://gemini.google.com/app' });
+        } catch (_) {}
+      }
       return;
     }
 
