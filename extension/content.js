@@ -1,5 +1,5 @@
 /**
- * Neon Bridge v4.1.0 - Content Script for https://gemini.google.com/*
+ * Neon Bridge v4.1.1 - Content Script for https://gemini.google.com/*
  * Full-Duplex Autonomous Agent Bus, Zero-Touch Clipboard, O(1) Watchdog & Entropy Guard
  * Features:
  * 1. Top-right HUD displaying connection state + active [Project <-> Chat ID] badge
@@ -34,169 +34,893 @@
   // =========================================================================
   const hudState = {
     host: null,
+    hostEl: null,
+    cardEl: null,
+    toggleBtn: null,
     dotEl: null,
+    compactLabelEl: null,
+    compactAlertEl: null,
     titleEl: null,
     badgeEl: null,
     detailEl: null,
     newChatBtn: null,
     reconnectBtn: null,
+    themeObserver: null,
+    mediaQueryList: null,
+    mediaQueryHandler: null,
   };
 
+  function syncHudPageTheme() {
+    const host = hudState.host || hudState.hostEl || document.getElementById('neon-bridge-hud-host');
+    if (!host) return 'light';
+
+    const parseRgb = (colorStr) => {
+      if (!colorStr || colorStr === 'transparent') return null;
+      const match = colorStr.match(
+        /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)/i
+      );
+      if (!match) return null;
+      const r = Number(match[1]);
+      const g = Number(match[2]);
+      const b = Number(match[3]);
+      const a = match[4] !== undefined ? Number(match[4]) : 1;
+      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || a < 0.15) return null;
+      return { r, g, b, a };
+    };
+
+    const getRelativeLuminance = ({ r, g, b }) => {
+      const toLinear = (v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+    };
+
+    const detectThemeFromDom = () => {
+      const htmlEl = document.documentElement;
+      const bodyEl = document.body;
+      const classBucket = `${htmlEl?.className || ''} ${bodyEl?.className || ''}`.toLowerCase();
+      const attrBucket = [
+        htmlEl?.getAttribute('data-theme'),
+        bodyEl?.getAttribute('data-theme'),
+        htmlEl?.getAttribute('theme'),
+        bodyEl?.getAttribute('theme'),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
+      if (/\bdark(?:-theme|-mode)?\b/.test(classBucket) || /\bdark\b/.test(attrBucket)) {
+        return 'dark';
+      }
+      if (/\blight(?:-theme|-mode)?\b/.test(classBucket) || /\blight\b/.test(attrBucket)) {
+        return 'light';
+      }
+
+      const probeTargets = [
+        bodyEl,
+        document.querySelector('bard-sidenav-container'),
+        document.querySelector('chat-app'),
+        document.querySelector('main'),
+        htmlEl,
+      ].filter(Boolean);
+
+      for (const el of probeTargets) {
+        const cs = window.getComputedStyle(el);
+        const rgb = parseRgb(cs.backgroundColor);
+        if (rgb) {
+          return getRelativeLuminance(rgb) < 0.45 ? 'dark' : 'light';
+        }
+      }
+
+      if (htmlEl) {
+        const scheme = window.getComputedStyle(htmlEl).colorScheme;
+        if (scheme === 'dark') return 'dark';
+        if (scheme === 'light') return 'light';
+      }
+
+      const prefersDark =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      return prefersDark ? 'dark' : 'light';
+    };
+
+    const theme = detectThemeFromDom();
+    host.setAttribute('data-theme', theme);
+    if (hudState.cardEl) {
+      hudState.cardEl.setAttribute('data-theme', theme);
+    }
+    return theme;
+  }
+
   function createFloatingHud() {
-    if (document.getElementById('neon-bridge-hud-host')) return;
+    const existingHost = document.getElementById('neon-bridge-hud-host');
+    if (existingHost && hudState.dotEl && hudState.titleEl) {
+      syncHudPageTheme();
+      return;
+    }
+    if (existingHost) {
+      existingHost.remove();
+    }
+
+    if (hudState.themeObserver) {
+      try {
+        hudState.themeObserver.disconnect();
+      } catch (_) {}
+      hudState.themeObserver = null;
+    }
+    if (hudState.mediaQueryList && hudState.mediaQueryHandler) {
+      try {
+        if (typeof hudState.mediaQueryList.removeEventListener === 'function') {
+          hudState.mediaQueryList.removeEventListener('change', hudState.mediaQueryHandler);
+        } else if (typeof hudState.mediaQueryList.removeListener === 'function') {
+          hudState.mediaQueryList.removeListener(hudState.mediaQueryHandler);
+        }
+      } catch (_) {}
+      hudState.mediaQueryList = null;
+      hudState.mediaQueryHandler = null;
+    }
 
     const host = document.createElement('div');
     host.id = 'neon-bridge-hud-host';
-    host.style.cssText =
-      'position: fixed; top: 14px; right: 18px; z-index: 2147483647; font-family: system-ui, -apple-system, sans-serif;';
+    host.style.cssText = [
+      'position: fixed',
+      'top: 12px',
+      'right: 16px',
+      'z-index: 2147483647',
+      'pointer-events: none',
+      'margin: 0',
+      'padding: 0',
+    ].join('; ');
+
     const shadow = host.attachShadow({ mode: 'open' });
-
     const initialChatId = getCurrentChatIdFromUrl();
+    const initialBadgeText = initialChatId ? `#${initialChatId.slice(0, 8)}` : 'New Chat';
 
-    shadow.innerHTML = `
-      <style>
+    const style = document.createElement('style');
+    style.textContent = `
+      :host {
+        all: initial;
+        display: block;
+        color-scheme: light;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        font-size: 13px;
+        line-height: 1.4;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        --hud-radius: 16px;
+
+        /* Apple Liquid Glass - Light Surface Tokens */
+        --hud-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.84) 0%, rgba(244, 247, 252, 0.68) 100%);
+        --hud-bg-solid: rgba(255, 255, 255, 0.96);
+        --hud-border: rgba(15, 23, 42, 0.14);
+        --hud-border-strong: rgba(15, 23, 42, 0.24);
+        --hud-inset-top: rgba(255, 255, 255, 0.94);
+        --hud-inset-bottom: rgba(15, 23, 42, 0.05);
+        --hud-shadow: 0 8px 28px -6px rgba(15, 23, 42, 0.13), 0 2px 8px -2px rgba(15, 23, 42, 0.07);
+        --hud-divider: rgba(15, 23, 42, 0.10);
+
+        --hud-text-primary: #0f172a;
+        --hud-text-secondary: #334155;
+        --hud-text-muted: #475569;
+
+        --hud-chip-bg: rgba(15, 23, 42, 0.06);
+        --hud-chip-border: rgba(15, 23, 42, 0.12);
+
+        --hud-btn-bg: rgba(15, 23, 42, 0.055);
+        --hud-btn-hover: rgba(15, 23, 42, 0.11);
+        --hud-btn-border: rgba(15, 23, 42, 0.16);
+        --hud-btn-primary-bg: rgba(29, 78, 216, 0.11);
+        --hud-btn-primary-hover: rgba(29, 78, 216, 0.18);
+        --hud-btn-primary-border: rgba(29, 78, 216, 0.28);
+        --hud-btn-primary-text: #1d4ed8;
+
+        --hud-focus: #1d4ed8;
+
+        /* Status Tokens (Light) */
+        --st-standby: #64748b;
+        --st-connected: #047857;
+        --st-connecting: #1d4ed8;
+        --st-working: #4338ca;
+        --st-error: #dc2626;
+        --st-warn: #b45309;
+        --st-warn-bg: rgba(217, 119, 6, 0.13);
+        --st-warn-border: rgba(217, 119, 6, 0.34);
+      }
+
+      :host([data-theme="dark"]) {
+        color-scheme: dark;
+
+        /* Apple Liquid Glass - Dark Surface Tokens */
+        --hud-bg: linear-gradient(155deg, rgba(38, 42, 52, 0.78) 0%, rgba(22, 25, 33, 0.72) 100%);
+        --hud-bg-solid: rgba(24, 28, 36, 0.96);
+        --hud-border: rgba(255, 255, 255, 0.18);
+        --hud-border-strong: rgba(255, 255, 255, 0.30);
+        --hud-inset-top: rgba(255, 255, 255, 0.24);
+        --hud-inset-bottom: rgba(0, 0, 0, 0.28);
+        --hud-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.50), 0 2px 10px -2px rgba(0, 0, 0, 0.32);
+        --hud-divider: rgba(255, 255, 255, 0.12);
+
+        --hud-text-primary: #f8fafc;
+        --hud-text-secondary: #cbd5e1;
+        --hud-text-muted: #94a3b8;
+
+        --hud-chip-bg: rgba(255, 255, 255, 0.09);
+        --hud-chip-border: rgba(255, 255, 255, 0.16);
+
+        --hud-btn-bg: rgba(255, 255, 255, 0.08);
+        --hud-btn-hover: rgba(255, 255, 255, 0.16);
+        --hud-btn-border: rgba(255, 255, 255, 0.18);
+        --hud-btn-primary-bg: rgba(96, 165, 250, 0.16);
+        --hud-btn-primary-hover: rgba(96, 165, 250, 0.25);
+        --hud-btn-primary-border: rgba(96, 165, 250, 0.38);
+        --hud-btn-primary-text: #93c5fd;
+
+        --hud-focus: #60a5fa;
+
+        /* Status Tokens (Dark) */
+        --st-standby: #94a3b8;
+        --st-connected: #34d399;
+        --st-connecting: #60a5fa;
+        --st-working: #818cf8;
+        --st-error: #f87171;
+        --st-warn: #fbbf24;
+        --st-warn-bg: rgba(251, 191, 36, 0.16);
+        --st-warn-border: rgba(251, 191, 36, 0.36);
+      }
+
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
+
+      .hud-card {
+        pointer-events: auto;
+        display: grid;
+        grid-template-columns: auto 0fr;
+        grid-template-rows: auto 0fr;
+        max-width: min(356px, calc(100vw - 32px));
+        color: var(--hud-text-primary);
+        background: var(--hud-bg);
+        backdrop-filter: blur(24px) saturate(185%);
+        -webkit-backdrop-filter: blur(24px) saturate(185%);
+        border: 1px solid var(--hud-border);
+        border-radius: var(--hud-radius);
+        box-shadow:
+          var(--hud-shadow),
+          inset 0 1px 0 var(--hud-inset-top),
+          inset 0 -1px 0 var(--hud-inset-bottom);
+        transition:
+          border-color 180ms ease-out,
+          box-shadow 180ms ease-out,
+          background-color 180ms ease-out;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
         .hud-card {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          background: rgba(17, 24, 39, 0.94);
-          backdrop-filter: blur(10px);
-          color: #f9fafb;
-          padding: 8px 14px;
-          border-radius: 999px;
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-          font-size: 12px;
-          line-height: 1.3;
-          user-select: none;
+          transition-property: grid-template-columns, grid-template-rows, border-color, box-shadow, background-color;
+          transition-duration: 380ms, 380ms, 180ms, 180ms, 180ms;
+          transition-timing-function:
+            cubic-bezier(0.22, 1, 0.36, 1),
+            cubic-bezier(0.22, 1, 0.36, 1),
+            ease-out,
+            ease-out,
+            ease-out;
+          transition-timing-function:
+            linear(
+              0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%,
+              0.938 16.7%, 1.017, 1.036 21.4%, 1.032 24.4%,
+              1.006 32.1%, 0.997 38.6%, 1.001 53.7%, 1
+            ),
+            linear(
+              0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%,
+              0.938 16.7%, 1.017, 1.036 21.4%, 1.032 24.4%,
+              1.006 32.1%, 0.997 38.6%, 1.001 53.7%, 1
+            ),
+            ease-out,
+            ease-out,
+            ease-out;
         }
-        .status-dot {
-          width: 9px;
-          height: 9px;
+      }
+
+      .hud-card:hover,
+      .hud-card:focus-within,
+      .hud-card[data-pinned="true"],
+      .hud-card[data-auto-expand="true"] {
+        grid-template-columns: auto 1fr;
+        grid-template-rows: auto 1fr;
+        border-color: var(--hud-border-strong);
+      }
+
+      .hud-card[data-state="ERROR"] {
+        border-color: var(--st-error);
+      }
+
+      .hud-card[data-alert="cooldown"],
+      .hud-card[data-alert="length"] {
+        border-color: var(--st-warn-border);
+      }
+
+      /* Row 1, Col 1: Ultra-compact Standby Trigger Capsule */
+      .hud-compact-trigger {
+        grid-column: 1;
+        grid-row: 1;
+        appearance: none;
+        margin: 0;
+        padding: 0 11px 0 10px;
+        min-height: 30px;
+        min-width: 24px;
+        border: none;
+        border-radius: var(--hud-radius);
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+        white-space: nowrap;
+        text-align: left;
+        user-select: none;
+        transition: color 150ms ease-out;
+      }
+
+      .hud-compact-trigger:focus-visible {
+        outline: 2px solid var(--hud-focus);
+        outline-offset: -2px;
+      }
+
+      .status-dot {
+        position: relative;
+        width: 8px;
+        height: 8px;
+        flex: 0 0 8px;
+        border-radius: 50%;
+        background-color: var(--st-standby);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-standby) 22%, transparent);
+        transition: background-color 200ms ease-out, box-shadow 200ms ease-out;
+      }
+
+      .hud-card[data-state="CONNECTED"] .status-dot {
+        background-color: var(--st-connected);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-connected) 24%, transparent);
+      }
+
+      .hud-card[data-state="CONNECTING"] .status-dot {
+        background-color: var(--st-connecting);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-connecting) 28%, transparent);
+      }
+
+      .hud-card[data-state="WORKING"] .status-dot {
+        background-color: var(--st-working);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-working) 30%, transparent);
+      }
+
+      .hud-card[data-state="ERROR"] .status-dot {
+        background-color: var(--st-error);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-error) 30%, transparent);
+      }
+
+      .hud-card[data-alert="cooldown"] .status-dot,
+      .hud-card[data-alert="length"] .status-dot {
+        background-color: var(--st-warn);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-warn) 28%, transparent);
+      }
+
+      .compact-label {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: var(--hud-text-primary);
+      }
+
+      .compact-alert {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        width: 15px;
+        height: 15px;
+        border-radius: 999px;
+        color: var(--st-warn);
+        background: var(--st-warn-bg);
+        flex: 0 0 auto;
+      }
+
+      .hud-card[data-alert="cooldown"] .compact-alert,
+      .hud-card[data-alert="length"] .compact-alert {
+        display: inline-flex;
+      }
+
+      .hud-card[data-state="ERROR"] .compact-alert {
+        display: inline-flex;
+        color: var(--st-error);
+        background: color-mix(in srgb, var(--st-error) 14%, transparent);
+      }
+
+      /* Row 1, Col 2: Expandable Meta Header (Badge + Version + Pin) */
+      .hud-meta-slot {
+        grid-column: 2;
+        grid-row: 1;
+        overflow: hidden;
+        min-width: 0;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        transition: opacity 160ms ease-out, visibility 160ms;
+        transition-behavior: allow-discrete;
+      }
+
+      .hud-card:hover .hud-meta-slot,
+      .hud-card:focus-within .hud-meta-slot,
+      .hud-card[data-pinned="true"] .hud-meta-slot,
+      .hud-card[data-auto-expand="true"] .hud-meta-slot {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+      }
+
+      .hud-meta-inner {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        padding: 0 10px 0 6px;
+        min-width: 176px;
+        white-space: nowrap;
+      }
+
+      .hud-badge {
+        display: inline-flex;
+        align-items: center;
+        max-width: 112px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--hud-text-secondary);
+        background: var(--hud-chip-bg);
+        border: 1px solid var(--hud-chip-border);
+      }
+
+      .hud-badge:empty {
+        display: none;
+      }
+
+      .hud-version {
+        font-size: 10.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--hud-text-muted);
+        padding: 1px 5px;
+        border-radius: 6px;
+        background: var(--hud-chip-bg);
+        border: 1px solid var(--hud-chip-border);
+      }
+
+      .hud-pin-indicator {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 6px;
+        color: var(--hud-text-muted);
+        opacity: 0.55;
+        transition: opacity 150ms ease-out, color 150ms ease-out, background-color 150ms ease-out;
+      }
+
+      .hud-card[data-pinned="true"] .hud-pin-indicator {
+        opacity: 1;
+        color: var(--hud-btn-primary-text);
+        background: var(--hud-btn-primary-bg);
+      }
+
+      /* Row 2, Col 1-2: Expandable Detail & Action Drawer */
+      .hud-drawer {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        width: 0;
+        min-width: 100%;
+        min-height: 0;
+        overflow: hidden;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 160ms ease-out, visibility 160ms;
+        transition-behavior: allow-discrete;
+      }
+
+      .hud-card:hover .hud-drawer,
+      .hud-card:focus-within .hud-drawer,
+      .hud-card[data-pinned="true"] .hud-drawer,
+      .hud-card[data-auto-expand="true"] .hud-drawer {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+      }
+
+      .hud-drawer-inner {
+        padding: 8px 10px 10px;
+        border-top: 1px solid var(--hud-divider);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .hud-info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .hud-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--hud-text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .hud-detail {
+        font-size: 11.5px;
+        color: var(--hud-text-secondary);
+        line-height: 1.42;
+        word-break: break-word;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      .hud-detail:empty {
+        display: none;
+      }
+
+      .hud-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding-top: 2px;
+      }
+
+      .hud-btn {
+        flex: 1 1 0;
+        appearance: none;
+        margin: 0;
+        padding: 0 10px;
+        min-height: 28px;
+        min-width: 28px;
+        border-radius: 10px;
+        border: 1px solid var(--hud-btn-border);
+        background: var(--hud-btn-bg);
+        color: var(--hud-text-primary);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        cursor: pointer;
+        white-space: nowrap;
+        user-select: none;
+        transition:
+          background-color 140ms ease-out,
+          border-color 140ms ease-out,
+          color 140ms ease-out;
+      }
+
+      .hud-btn:hover {
+        background: var(--hud-btn-hover);
+        border-color: var(--hud-border-strong);
+      }
+
+      .hud-btn:focus-visible {
+        outline: 2px solid var(--hud-focus);
+        outline-offset: 2px;
+      }
+
+      .hud-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .hud-btn-primary {
+        background: var(--hud-btn-primary-bg);
+        border-color: var(--hud-btn-primary-border);
+        color: var(--hud-btn-primary-text);
+      }
+
+      .hud-btn-primary:hover {
+        background: var(--hud-btn-primary-hover);
+      }
+
+      .hud-btn svg {
+        width: 13px;
+        height: 13px;
+        flex: 0 0 13px;
+      }
+
+      /* Motion-Safe Micro-Interactions & Active Pulse Ring */
+      @media (prefers-reduced-motion: no-preference) {
+        .hud-btn {
+          transition:
+            background-color 140ms ease-out,
+            border-color 140ms ease-out,
+            color 140ms ease-out,
+            scale 120ms ease-out;
+        }
+
+        .hud-btn:active:not(:disabled) {
+          scale: 0.96;
+        }
+
+        .hud-card[data-state="CONNECTING"] .status-dot::after,
+        .hud-card[data-state="WORKING"] .status-dot::after {
+          content: "";
+          position: absolute;
+          inset: -3px;
           border-radius: 50%;
-          background: #9ca3af;
-          flex-shrink: 0;
+          border: 1.5px solid currentColor;
+          opacity: 0.7;
+          animation: hud-pulse-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
         }
-        .status-dot.STANDBY { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
-        .status-dot.CONNECTED { background: #10b981; box-shadow: 0 0 10px #10b981; }
-        .status-dot.WORKING, .status-dot.CONNECTING {
-          background: #3b82f6;
-          box-shadow: 0 0 12px #3b82f6;
-          animation: pulse 1s infinite alternate;
+
+        .hud-card[data-state="CONNECTING"] .status-dot {
+          color: var(--st-connecting);
         }
-        .status-dot.ERROR { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
-        @keyframes pulse {
-          from { transform: scale(0.85); opacity: 0.7; }
-          to { transform: scale(1.2); opacity: 1; }
+
+        .hud-card[data-state="WORKING"] .status-dot {
+          color: var(--st-working);
         }
-        .text-col {
-          display: flex;
-          flex-direction: column;
-          max-width: 280px;
+
+        @keyframes hud-pulse-ring {
+          0% {
+            transform: scale(0.85);
+            opacity: 0.75;
+          }
+          100% {
+            transform: scale(2.1);
+            opacity: 0;
+          }
         }
-        .title-row {
-          display: flex;
-          align-items: center;
-          gap: 6px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .hud-meta-slot,
+        .hud-drawer {
+          transition-duration: 100ms;
         }
-        .title {
-          font-weight: 600;
-          color: #ffffff;
-          white-space: nowrap;
+      }
+
+      /* Touch / No-Hover Devices: tap-to-pin + focus-within + active auto-expand */
+      @media (hover: none) {
+        .hud-card:hover {
+          grid-template-columns: auto 0fr;
+          grid-template-rows: auto 0fr;
         }
-        .project-badge {
-          background: rgba(16, 185, 129, 0.2);
-          color: #6ee7b7;
-          border: 1px solid rgba(16, 185, 129, 0.35);
-          padding: 1px 6px;
-          border-radius: 6px;
-          font-size: 10px;
-          font-family: monospace;
-          white-space: nowrap;
+
+        .hud-card:hover .hud-meta-slot,
+        .hud-card:hover .hud-drawer {
+          opacity: 0;
+          visibility: hidden;
+          pointer-events: none;
         }
-        .detail {
-          font-size: 11px;
-          color: #9ca3af;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
+
+        .hud-card[data-pinned="true"],
+        .hud-card[data-auto-expand="true"],
+        .hud-card:focus-within {
+          grid-template-columns: auto 1fr;
+          grid-template-rows: auto 1fr;
         }
-        .version-badge {
-          background: rgba(59, 130, 246, 0.25);
-          color: #93c5fd;
-          border: 1px solid rgba(59, 130, 246, 0.45);
-          padding: 1px 6px;
-          border-radius: 6px;
-          font-size: 10px;
-          font-weight: 700;
-          font-family: monospace;
-          white-space: nowrap;
+
+        .hud-card[data-pinned="true"] .hud-meta-slot,
+        .hud-card[data-pinned="true"] .hud-drawer,
+        .hud-card[data-auto-expand="true"] .hud-meta-slot,
+        .hud-card[data-auto-expand="true"] .hud-drawer,
+        .hud-card:focus-within .hud-meta-slot,
+        .hud-card:focus-within .hud-drawer {
+          opacity: 1;
+          visibility: visible;
+          pointer-events: auto;
         }
-        .btn-newchat {
-          background: rgba(16, 185, 129, 0.2);
-          color: #6ee7b7;
-          border: 1px solid rgba(16, 185, 129, 0.4);
-          border-radius: 999px;
-          padding: 4px 10px;
-          font-size: 11px;
-          font-weight: 500;
-          cursor: pointer;
-          white-space: nowrap;
-          transition: all 0.2s;
+      }
+
+      /* Solid Frosted Fallback without backdrop-filter */
+      @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        .hud-card {
+          background: var(--hud-bg-solid);
         }
-        .btn-newchat:hover {
-          background: rgba(16, 185, 129, 0.45);
-          color: #ffffff;
+      }
+
+      /* Windows High Contrast / Forced Colors Mode */
+      @media (forced-colors: active) {
+        .hud-card {
+          background: Canvas;
+          color: CanvasText;
+          border: 1px solid CanvasText;
+          box-shadow: none;
+          backdrop-filter: none;
         }
-        .btn-reconnect {
-          background: rgba(59, 130, 246, 0.2);
-          color: #93c5fd;
-          border: 1px solid rgba(59, 130, 246, 0.4);
-          border-radius: 999px;
-          padding: 4px 10px;
-          font-size: 11px;
-          font-weight: 500;
-          cursor: pointer;
-          white-space: nowrap;
+
+        .hud-drawer-inner {
+          border-top-color: CanvasText;
         }
-        .btn-reconnect:hover {
-          background: rgba(59, 130, 246, 0.45);
-          color: #ffffff;
+
+        .hud-badge,
+        .hud-version {
+          background: Canvas;
+          color: CanvasText;
+          border: 1px solid CanvasText;
         }
-      </style>
-      <div class="hud-card">
-        <span class="status-dot STANDBY" id="dot"></span>
-        <div class="text-col">
-          <div class="title-row">
-            <span class="title" id="title">Neon Bridge</span>
-            <span class="version-badge">v4.1.0</span>
-            <span class="project-badge" id="badge">${initialChatId ? '#' + initialChatId.slice(0, 8) : 'New Chat'}</span>
-          </div>
-          <span class="detail" id="detail">初始化中...</span>
+
+        .hud-btn,
+        .hud-btn-primary {
+          background: ButtonFace;
+          color: ButtonText;
+          border: 1px solid ButtonText;
+        }
+
+        .hud-btn:focus-visible,
+        .hud-compact-trigger:focus-visible {
+          outline: 2px solid Highlight;
+        }
+
+        .status-dot {
+          forced-color-adjust: none;
+          border: 1px solid CanvasText;
+        }
+      }
+    `;
+
+    const card = document.createElement('section');
+    card.className = 'hud-card';
+    card.setAttribute('aria-label', 'Neon Bridge 状态面板');
+    card.setAttribute('data-state', 'STANDBY');
+    card.setAttribute('data-alert', 'none');
+    card.setAttribute('data-auto-expand', 'false');
+    card.setAttribute('data-pinned', 'false');
+
+    card.innerHTML = `
+      <button
+        type="button"
+        id="hudToggleBtn"
+        class="hud-compact-trigger"
+        aria-expanded="false"
+        aria-label="展开或固定 Neon Bridge 状态面板"
+        title="悬停展开或点击固定状态面板"
+      >
+        <span id="dot" class="status-dot" aria-hidden="true"></span>
+        <span id="compactLabel" class="compact-label">Neon · 待命</span>
+        <span id="compactAlert" class="compact-alert" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+            <path d="M8.982 1.566a1.13 1.13 0 0 0-1.964 0L.165 13.233c-.457.778.091 1.767.982 1.767h13.706c.89 0 1.438-.99.982-1.767L8.982 1.566zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5zm.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/>
+          </svg>
+        </span>
+      </button>
+
+      <div class="hud-meta-slot">
+        <div class="hud-meta-inner">
+          <span id="badge" class="hud-badge" title="${initialBadgeText}">${initialBadgeText}</span>
+          <span class="hud-version">v4.1.1</span>
+          <span class="hud-pin-indicator" aria-hidden="true" title="固定显示">
+            <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+              <path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a5.927 5.927 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707-.195-.195.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a5.922 5.922 0 0 1 1.013.16l3.134-3.133a2.772 2.772 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146z"/>
+            </svg>
+          </span>
         </div>
-        <button class="btn-newchat" id="newChatBtn" title="开启全新会话，释放膨胀的 DOM 节点与网页卡顿">🔄 新开会话</button>
-        <button class="btn-reconnect" id="reconnectBtn" title="手动触发连接本地 17420 端口">立即连接</button>
+      </div>
+
+      <div class="hud-drawer">
+        <div class="hud-drawer-inner">
+          <div class="hud-info" aria-live="polite">
+            <div id="title" class="hud-title">Neon Bridge</div>
+            <div id="detail" class="hud-detail">初始化中...</div>
+          </div>
+          <div class="hud-actions">
+            <button
+              type="button"
+              id="newChatBtn"
+              class="hud-btn"
+              aria-label="开启全新纯净会话"
+              title="开启全新会话，释放膨胀的 DOM 节点与网页卡顿"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <path d="M8 3.2v9.6M3.2 8h9.6"/>
+              </svg>
+              <span>新开会话</span>
+            </button>
+            <button
+              type="button"
+              id="reconnectBtn"
+              class="hud-btn hud-btn-primary"
+              aria-label="立即连接本地 17420 端口"
+              title="手动触发连接本地 17420 端口"
+            >
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.61"/>
+                <path d="M13.5 2.75v2.75h-2.75"/>
+              </svg>
+              <span>立即连接</span>
+            </button>
+          </div>
+        </div>
       </div>
     `;
 
+    shadow.appendChild(style);
+    shadow.appendChild(card);
     document.documentElement.appendChild(host);
 
-    hudState.host = host;
-    hudState.dotEl = shadow.getElementById('dot');
-    hudState.titleEl = shadow.getElementById('title');
-    hudState.badgeEl = shadow.getElementById('badge');
-    hudState.detailEl = shadow.getElementById('detail');
-    hudState.newChatBtn = shadow.getElementById('newChatBtn');
-    hudState.reconnectBtn = shadow.getElementById('reconnectBtn');
+    const toggleBtn = shadow.getElementById('hudToggleBtn');
+    const dotEl = shadow.getElementById('dot');
+    const compactLabelEl = shadow.getElementById('compactLabel');
+    const compactAlertEl = shadow.getElementById('compactAlert');
+    const titleEl = shadow.getElementById('title');
+    const badgeEl = shadow.getElementById('badge');
+    const detailEl = shadow.getElementById('detail');
+    const newChatBtn = shadow.getElementById('newChatBtn');
+    const reconnectBtn = shadow.getElementById('reconnectBtn');
 
-    if (hudState.newChatBtn) {
-      hudState.newChatBtn.addEventListener('click', async () => {
+    hudState.host = host;
+    hudState.hostEl = host;
+    hudState.cardEl = card;
+    hudState.toggleBtn = toggleBtn;
+    hudState.dotEl = dotEl;
+    hudState.compactLabelEl = compactLabelEl;
+    hudState.compactAlertEl = compactAlertEl;
+    hudState.titleEl = titleEl;
+    hudState.badgeEl = badgeEl;
+    hudState.detailEl = detailEl;
+    hudState.newChatBtn = newChatBtn;
+    hudState.reconnectBtn = reconnectBtn;
+
+    toggleBtn.addEventListener('click', () => {
+      const nextPinned = card.getAttribute('data-pinned') !== 'true';
+      card.setAttribute('data-pinned', nextPinned ? 'true' : 'false');
+      const isExpanded = nextPinned || card.getAttribute('data-auto-expand') === 'true';
+      toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+      toggleBtn.title = nextPinned ? '已固定面板，点击取消固定' : '悬停展开或点击固定状态面板';
+    });
+
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        card.setAttribute('data-pinned', 'false');
+        const isExpanded = card.getAttribute('data-auto-expand') === 'true';
+        toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+        toggleBtn.title = '悬停展开或点击固定状态面板';
+        if (shadow.activeElement && typeof shadow.activeElement.blur === 'function') {
+          shadow.activeElement.blur();
+        }
+      }
+    });
+
+    if (newChatBtn) {
+      newChatBtn.addEventListener('click', async () => {
+        newChatBtn.disabled = true;
         updateHud('WORKING', 'Neon Bridge: 正在重置', '正在开启全新干净会话释放 DOM 内存...');
-        await ensureCleanNewChatIfRequired(true);
+        try {
+          const ok = await ensureCleanNewChatIfRequired(true);
+          if (ok) {
+            updateHud('STANDBY', 'Neon Bridge: 新会话就绪', '已开启纯净对话，等待下一次调度', 'New Chat');
+          } else {
+            updateHud('ERROR', 'Neon Bridge: 新开对话未确认', '请手动点击左侧新对话或刷新页面重试');
+          }
+        } catch (err) {
+          updateHud('ERROR', 'Neon Bridge: 重置失败', err?.message || '切换新对话异常');
+        } finally {
+          newChatBtn.disabled = false;
+        }
       });
     }
 
-    hudState.reconnectBtn.addEventListener('click', () => {
+    reconnectBtn.addEventListener('click', () => {
       updateHud('CONNECTING', 'Neon Bridge: 重连中', '正在连接 ws://127.0.0.1:17420...');
       if (bgPort) {
         try {
@@ -204,23 +928,123 @@
           return;
         } catch (_) {}
       }
-      chrome.runtime.sendMessage({ type: 'FORCE_RECONNECT' }).catch(() => {});
+      try {
+        const result = chrome.runtime.sendMessage({ type: 'FORCE_RECONNECT' });
+        if (result && typeof result.catch === 'function') {
+          result.catch(() => {});
+        }
+      } catch (_) {}
     });
+
+    syncHudPageTheme();
+
+    let rafScheduled = false;
+    const scheduleThemeSync = () => {
+      if (rafScheduled) return;
+      rafScheduled = true;
+      window.requestAnimationFrame(() => {
+        rafScheduled = false;
+        syncHudPageTheme();
+      });
+    };
+
+    const themeObserver = new MutationObserver(scheduleThemeSync);
+    const observeOptions = {
+      attributes: true,
+      attributeFilter: ['class', 'style', 'data-theme', 'theme'],
+    };
+    if (document.documentElement) {
+      themeObserver.observe(document.documentElement, observeOptions);
+    }
+    if (document.body) {
+      themeObserver.observe(document.body, observeOptions);
+    }
+    hudState.themeObserver = themeObserver;
+
+    if (typeof window.matchMedia === 'function') {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      const onSchemeChange = () => scheduleThemeSync();
+      if (typeof mql.addEventListener === 'function') {
+        mql.addEventListener('change', onSchemeChange);
+      } else if (typeof mql.addListener === 'function') {
+        mql.addListener(onSchemeChange);
+      }
+      hudState.mediaQueryList = mql;
+      hudState.mediaQueryHandler = onSchemeChange;
+    }
   }
 
   function updateHud(state, titleText, detailText, badgeText = null) {
-    createFloatingHud();
+    if (!hudState.dotEl || !hudState.titleEl) {
+      createFloatingHud();
+    }
     if (!hudState.dotEl) return;
-    hudState.dotEl.className = `status-dot ${state}`;
-    if (titleText) hudState.titleEl.textContent = titleText;
-    if (detailText) hudState.detailEl.textContent = detailText;
-    if (badgeText && hudState.badgeEl) {
-      hudState.badgeEl.textContent = badgeText;
-    } else if (hudState.badgeEl && !badgeText) {
-      const cid = getCurrentChatIdFromUrl();
-      if (cid && hudState.badgeEl.textContent === 'New Chat') {
-        hudState.badgeEl.textContent = `#${cid.slice(0, 8)}`;
+
+    const validStates = new Set(['STANDBY', 'CONNECTED', 'CONNECTING', 'WORKING', 'ERROR']);
+    const normalizedState = validStates.has(state) ? state : 'STANDBY';
+    const safeTitle = titleText != null ? String(titleText) : '';
+    const safeDetail = detailText != null ? String(detailText) : '';
+    const safeBadge = badgeText != null ? String(badgeText).trim() : '';
+
+    const combinedText = `${safeTitle} ${safeDetail} ${safeBadge}`;
+    const isCooldown = /冷却|限流|额度|cooldown|quota|rate\s*limit|429/i.test(combinedText);
+    const isTooLong = /积累|自动换新|过长|超长|上下文|建议新开|轮次上限|OVERLOAD|context\s*length|too\s*long/i.test(
+      combinedText
+    );
+    const alertType = isCooldown ? 'cooldown' : isTooLong ? 'length' : 'none';
+    const shouldAutoExpand =
+      normalizedState === 'WORKING' ||
+      normalizedState === 'CONNECTING' ||
+      normalizedState === 'ERROR';
+
+    const compactLabelMap = {
+      STANDBY: isCooldown ? 'Neon · 冷却中' : isTooLong ? 'Neon · 建议新开' : 'Neon · 待命',
+      CONNECTED: isTooLong ? 'Neon · 建议新开' : 'Neon · 已连接',
+      CONNECTING: 'Neon · 连接中',
+      WORKING: 'Neon · 执行中',
+      ERROR: 'Neon · 异常',
+    };
+
+    if (hudState.cardEl) {
+      hudState.cardEl.setAttribute('data-state', normalizedState);
+      hudState.cardEl.setAttribute('data-alert', alertType);
+      hudState.cardEl.setAttribute('data-auto-expand', shouldAutoExpand ? 'true' : 'false');
+    }
+
+    hudState.dotEl.className = `status-dot ${normalizedState}`;
+    hudState.dotEl.setAttribute('data-state', normalizedState);
+
+    if (hudState.compactLabelEl) {
+      hudState.compactLabelEl.textContent = compactLabelMap[normalizedState];
+    }
+
+    if (hudState.titleEl && safeTitle) {
+      hudState.titleEl.textContent = safeTitle;
+    }
+
+    if (hudState.detailEl && detailText !== undefined && detailText !== null) {
+      hudState.detailEl.textContent = safeDetail;
+    }
+
+    if (hudState.badgeEl) {
+      if (safeBadge) {
+        hudState.badgeEl.textContent = safeBadge;
+        hudState.badgeEl.title = safeBadge;
+      } else {
+        const cid = getCurrentChatIdFromUrl();
+        const curBadge = hudState.badgeEl.textContent;
+        if (cid && (curBadge === 'New Chat' || curBadge === '' || /^#[a-f0-9-]+$/i.test(curBadge))) {
+          const cidText = `#${cid.slice(0, 8)}`;
+          hudState.badgeEl.textContent = cidText;
+          hudState.badgeEl.title = cidText;
+        }
       }
+    }
+
+    if (hudState.toggleBtn && hudState.cardEl) {
+      const isExpanded =
+        shouldAutoExpand || hudState.cardEl.getAttribute('data-pinned') === 'true';
+      hudState.toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
     }
   }
 

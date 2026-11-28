@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Neon Bridge v4.1.0 (Smart New-Chat Isolation & Anti-Bloat Auto-Rotation)",
-  "version": "4.1.0",
-  "description": "Neon Bridge v4.1.0: Gemini 4 Neon & High-Thinking Lock, automatic clean-slate rotation on bloated sessions (>=10 turns or >=12k DOM nodes), and 1:1 routing",
+  "name": "Neon Bridge v4.1.1 (Liquid Glass HUD & Anti-Bloat Auto-Rotation)",
+  "version": "4.1.1",
+  "description": "Neon Bridge v4.1.1: Apple Liquid Glass collapsible HUD, Gemini 4 Neon & High-Thinking Lock, smart clean-slate rotation (>=10 turns / >=12k DOM), and 1:1 routing",
   "permissions": [
     "tabs",
     "scripting",
