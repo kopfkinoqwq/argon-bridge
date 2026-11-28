@@ -1,5 +1,5 @@
 /**
- * Neon Bridge v4.1.2 - Content Script for https://gemini.google.com/*
+ * Neon Bridge v4.1.3 - Content Script for https://gemini.google.com/*
  * Full-Duplex Autonomous Agent Bus, Zero-Touch Clipboard, O(1) Watchdog & Entropy Guard
  * Features:
  * 1. Top-right HUD displaying connection state + active [Project <-> Chat ID] badge
@@ -207,32 +207,62 @@
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
 
-        /* Apple Liquid Glass - Light Surface Optical Tokens */
+        /* Apple Liquid Glass v4.1.3 - Calibrated Light Optical Tokens */
         --lg-bg:
-          linear-gradient(175deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 46%, rgba(226, 236, 252, 0.24) 100%),
-          radial-gradient(125% 145% at 50% 42%, rgba(255, 255, 255, 0.68) 0%, rgba(246, 249, 255, 0.48) 70%, rgba(255, 255, 255, 0.56) 100%);
-        --lg-bg-solid: rgba(252, 253, 255, 0.96);
-        --lg-rim: linear-gradient(138deg,
-          rgba(255, 255, 255, 1) 0%,
-          rgba(255, 255, 255, 0.72) 22%,
-          rgba(15, 23, 42, 0.09) 48%,
-          rgba(186, 208, 245, 0.44) 72%,
-          rgba(255, 255, 255, 0.96) 100%);
-        --lg-shadow:
-          0 12px 32px -6px rgba(15, 23, 42, 0.13),
-          0 3px 8px -2px rgba(15, 23, 42, 0.065),
-          0 0 0 0.5px rgba(15, 23, 42, 0.08),
-          inset 0 1px 1px rgba(255, 255, 255, 0.96),
-          inset 0 -1.5px 2px rgba(175, 196, 228, 0.26);
+          linear-gradient(168deg,
+            rgba(255, 255, 255, 0.54) 0%,
+            rgba(248, 251, 255, 0.34) 44%,
+            rgba(232, 241, 255, 0.42) 100%),
+          radial-gradient(130% 150% at 50% 0%,
+            rgba(255, 255, 255, 0.56) 0%,
+            rgba(246, 249, 255, 0.36) 65%,
+            rgba(220, 234, 255, 0.42) 100%);
+        --lg-bg-solid: rgba(250, 252, 255, 0.96);
 
-        --lg-ink: #1d1d1f;
-        --lg-ink-2: rgba(24, 24, 27, 0.78);
-        --lg-ink-3: rgba(24, 24, 27, 0.56);
-        --lg-pill-bg: rgba(15, 23, 42, 0.065);
-        --lg-pill-hover: rgba(15, 23, 42, 0.115);
-        --lg-blue-bg: rgba(0, 122, 255, 0.14);
-        --lg-blue-hover: rgba(0, 122, 255, 0.22);
-        --lg-blue-ink: #005ecb;
+        /* Chromatic Fresnel Specular Rim (Prismatic Micro-Dispersion) */
+        --lg-rim-static: linear-gradient(135deg,
+          rgba(255, 255, 255, 1) 0%,
+          rgba(255, 255, 255, 0.84) 18%,
+          rgba(147, 197, 253, 0.46) 34%,
+          rgba(15, 23, 42, 0.11) 52%,
+          rgba(196, 181, 253, 0.38) 72%,
+          rgba(125, 211, 252, 0.50) 86%,
+          rgba(255, 255, 255, 0.98) 100%);
+
+        /* Meniscus Contact Shadow + Double-Wall Refraction + Bottom Caustic */
+        --lg-shadow:
+          0 16px 38px -10px rgba(15, 23, 42, 0.16),
+          0 4px 12px -3px rgba(15, 23, 42, 0.08),
+          0 0 0 0.5px rgba(15, 23, 42, 0.11),
+          inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+          inset 0 -2px 6px rgba(168, 198, 245, 0.34),
+          inset 0 0 10px rgba(255, 255, 255, 0.24);
+
+        --lg-sheen-color: rgba(255, 255, 255, 0.62);
+        --lg-rim-spot: rgba(255, 255, 255, 1);
+
+        --lg-ink: #0b101b;
+        --lg-ink-2: rgba(11, 16, 27, 0.86);
+        --lg-ink-3: rgba(11, 16, 27, 0.66);
+
+        /* Glass-in-Glass Secondary Pill Tokens */
+        --lg-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(241, 246, 253, 0.62) 100%);
+        --lg-pill-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(235, 242, 254, 0.78) 100%);
+        --lg-pill-shadow:
+          0 1px 2px rgba(15, 23, 42, 0.07),
+          0 0 0 0.5px rgba(15, 23, 42, 0.12),
+          inset 0 1px 0 rgba(255, 255, 255, 0.95),
+          inset 0 -1px 1px rgba(15, 23, 42, 0.05);
+
+        --lg-blue-bg: linear-gradient(180deg, rgba(224, 239, 255, 0.86) 0%, rgba(198, 224, 255, 0.72) 100%);
+        --lg-blue-hover: linear-gradient(180deg, rgba(212, 234, 255, 0.95) 0%, rgba(182, 216, 255, 0.84) 100%);
+        --lg-blue-shadow:
+          0 1px 3px rgba(0, 112, 243, 0.14),
+          0 0 0 0.5px rgba(0, 112, 243, 0.26),
+          inset 0 1px 0 rgba(255, 255, 255, 0.88),
+          inset 0 -1px 1px rgba(0, 82, 204, 0.09);
+        --lg-blue-ink: #004bb8;
+
         --lg-focus: #0066cc;
         --lg-warn: #b45309;
         --lg-error: #dc2626;
@@ -241,32 +271,58 @@
       :host([data-theme="dark"]) {
         color-scheme: dark;
 
-        /* Apple Liquid Glass - Dark Surface Optical Tokens */
+        /* Apple Liquid Glass v4.1.3 - Calibrated Dark Optical Tokens */
         --lg-bg:
-          linear-gradient(175deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(0, 0, 0, 0.12) 100%),
-          radial-gradient(125% 145% at 50% 42%, rgba(48, 50, 58, 0.58) 0%, rgba(28, 30, 36, 0.46) 72%, rgba(40, 43, 52, 0.54) 100%);
-        --lg-bg-solid: rgba(28, 30, 36, 0.96);
-        --lg-rim: linear-gradient(138deg,
-          rgba(255, 255, 255, 0.54) 0%,
-          rgba(255, 255, 255, 0.19) 28%,
-          rgba(255, 255, 255, 0.04) 52%,
-          rgba(147, 197, 253, 0.24) 76%,
-          rgba(255, 255, 255, 0.38) 100%);
-        --lg-shadow:
-          0 16px 40px -6px rgba(0, 0, 0, 0.58),
-          0 4px 12px -2px rgba(0, 0, 0, 0.34),
-          0 0 0 0.5px rgba(255, 255, 255, 0.13),
-          inset 0 1px 0.5px rgba(255, 255, 255, 0.26),
-          inset 0 -1px 1.5px rgba(255, 255, 255, 0.08);
+          linear-gradient(168deg,
+            rgba(255, 255, 255, 0.14) 0%,
+            rgba(255, 255, 255, 0.03) 44%,
+            rgba(10, 14, 24, 0.22) 100%),
+          radial-gradient(130% 150% at 50% 0%,
+            rgba(62, 68, 84, 0.54) 0%,
+            rgba(26, 29, 38, 0.48) 68%,
+            rgba(38, 44, 58, 0.54) 100%);
+        --lg-bg-solid: rgba(26, 29, 38, 0.96);
 
-        --lg-ink: #f5f5f7;
-        --lg-ink-2: rgba(245, 245, 247, 0.78);
-        --lg-ink-3: rgba(245, 245, 247, 0.56);
-        --lg-pill-bg: rgba(255, 255, 255, 0.11);
-        --lg-pill-hover: rgba(255, 255, 255, 0.18);
-        --lg-blue-bg: rgba(10, 132, 255, 0.24);
-        --lg-blue-hover: rgba(10, 132, 255, 0.33);
-        --lg-blue-ink: #68b5ff;
+        --lg-rim-static: linear-gradient(135deg,
+          rgba(255, 255, 255, 0.56) 0%,
+          rgba(255, 255, 255, 0.22) 22%,
+          rgba(125, 211, 252, 0.24) 40%,
+          rgba(255, 255, 255, 0.05) 56%,
+          rgba(196, 181, 253, 0.22) 76%,
+          rgba(255, 255, 255, 0.44) 100%);
+
+        --lg-shadow:
+          0 18px 44px -8px rgba(0, 0, 0, 0.62),
+          0 4px 14px -2px rgba(0, 0, 0, 0.36),
+          0 0 0 0.5px rgba(255, 255, 255, 0.14),
+          inset 0 1px 0.75px rgba(255, 255, 255, 0.30),
+          inset 0 -2px 6px rgba(125, 211, 252, 0.10),
+          inset 0 0 12px rgba(255, 255, 255, 0.04);
+
+        --lg-sheen-color: rgba(255, 255, 255, 0.14);
+        --lg-rim-spot: rgba(255, 255, 255, 0.82);
+
+        --lg-ink: #f8fafc;
+        --lg-ink-2: rgba(248, 250, 252, 0.86);
+        --lg-ink-3: rgba(248, 250, 252, 0.66);
+
+        --lg-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.08) 100%);
+        --lg-pill-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.14) 100%);
+        --lg-pill-shadow:
+          0 1px 2px rgba(0, 0, 0, 0.28),
+          0 0 0 0.5px rgba(255, 255, 255, 0.16),
+          inset 0 1px 0 rgba(255, 255, 255, 0.24),
+          inset 0 -1px 1px rgba(0, 0, 0, 0.22);
+
+        --lg-blue-bg: linear-gradient(180deg, rgba(37, 99, 235, 0.46) 0%, rgba(29, 78, 216, 0.34) 100%);
+        --lg-blue-hover: linear-gradient(180deg, rgba(59, 130, 246, 0.56) 0%, rgba(37, 99, 235, 0.44) 100%);
+        --lg-blue-shadow:
+          0 1px 3px rgba(0, 0, 0, 0.34),
+          0 0 0 0.5px rgba(147, 197, 253, 0.42),
+          inset 0 1px 0 rgba(219, 234, 254, 0.38),
+          inset 0 -1px 1px rgba(0, 0, 0, 0.22);
+        --lg-blue-ink: #bae0ff;
+
         --lg-focus: #60a5fa;
         --lg-warn: #fbbf24;
         --lg-error: #f87171;
@@ -285,19 +341,22 @@
         height: 32px;
         border-radius: 16px;
         background: var(--lg-bg);
-        backdrop-filter: blur(22px) saturate(210%) brightness(1.03);
-        -webkit-backdrop-filter: blur(22px) saturate(210%) brightness(1.03);
+        backdrop-filter: blur(18px) saturate(225%) contrast(1.04) brightness(1.02);
+        -webkit-backdrop-filter: blur(18px) saturate(225%) contrast(1.04) brightness(1.02);
         box-shadow: var(--lg-shadow);
         color: var(--lg-ink);
         overflow: hidden;
         --hud-exp-h: 118px;
-        transition: box-shadow 180ms ease-out, background-color 180ms ease-out;
+        --mx: 50%;
+        --my: 0%;
+        --glow-opacity: 0;
+        transition: box-shadow 200ms ease-out, background-color 200ms ease-out;
       }
 
       @media (prefers-reduced-motion: no-preference) {
         .hud-glass {
           transition-property: width, height, border-radius, box-shadow, background-color;
-          transition-duration: 360ms, 360ms, 360ms, 180ms, 180ms;
+          transition-duration: 380ms, 380ms, 380ms, 200ms, 200ms;
           transition-timing-function:
             cubic-bezier(0.22, 1, 0.36, 1),
             cubic-bezier(0.22, 1, 0.36, 1),
@@ -339,20 +398,22 @@
         outline-offset: 2px;
       }
 
-      /* Optical Specular Rim Bevel (Fresnel Catchlight) */
+      /* Optical Specular Rim Bevel + Pointer-Tracked Catchlight */
       .hud-glass::before {
         content: "";
         position: absolute;
         inset: 0;
-        padding: 1px;
+        padding: 1.25px;
         border-radius: inherit;
-        background: var(--lg-rim);
+        background:
+          radial-gradient(120px circle at var(--mx) var(--my), var(--lg-rim-spot) 0%, transparent 72%),
+          var(--lg-rim-static);
         -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
         -webkit-mask-composite: xor;
         mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
         mask-composite: exclude;
         pointer-events: none;
-        z-index: 4;
+        z-index: 5;
       }
 
       /* Top Optical Caustic Edge Arc */
@@ -360,17 +421,33 @@
         content: "";
         position: absolute;
         top: 1px;
-        left: 10%;
-        right: 10%;
+        left: 12%;
+        right: 12%;
         height: 1px;
-        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
-        opacity: 0.72;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.92), transparent);
+        opacity: 0.78;
         pointer-events: none;
-        z-index: 4;
+        z-index: 5;
       }
 
       :host([data-theme="dark"]) .hud-glass::after {
-        opacity: 0.34;
+        opacity: 0.36;
+      }
+
+      /* Interactive Pointer-Following Glass Dome Sheen */
+      .glass-sheen {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        z-index: 1;
+        opacity: var(--glow-opacity);
+        background: radial-gradient(
+          160px circle at var(--mx) var(--my),
+          var(--lg-sheen-color) 0%,
+          transparent 68%
+        );
+        transition: opacity 220ms ease-out;
       }
 
       .orb {
@@ -379,29 +456,41 @@
         height: 8px;
         border-radius: 50%;
         flex: 0 0 8px;
-        background: radial-gradient(circle at 35% 30%, #86efac 0%, #22c55e 58%, #15803d 100%);
-        box-shadow: 0 0 0 2.5px rgba(34, 197, 94, 0.18), 0 0 8px rgba(34, 197, 94, 0.42);
+        background: radial-gradient(circle at 32% 28%, #bbf7d0 0%, #22c55e 56%, #15803d 100%);
+        box-shadow:
+          0 0 0 2.5px rgba(34, 197, 94, 0.16),
+          0 0 9px rgba(34, 197, 94, 0.44),
+          inset 0 1px 1px rgba(255, 255, 255, 0.7);
       }
 
       .hud-glass[data-state="STANDBY"] .orb,
       .hud-glass[data-alert="cooldown"] .orb,
       .hud-glass[data-alert="length"] .orb {
-        background: radial-gradient(circle at 35% 30%, #fde68a 0%, #f59e0b 58%, #b45309 100%);
-        box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.18), 0 0 8px rgba(245, 158, 11, 0.36);
+        background: radial-gradient(circle at 32% 28%, #fef08a 0%, #f59e0b 56%, #b45309 100%);
+        box-shadow:
+          0 0 0 2.5px rgba(245, 158, 11, 0.16),
+          0 0 9px rgba(245, 158, 11, 0.38),
+          inset 0 1px 1px rgba(255, 255, 255, 0.7);
       }
 
       .hud-glass[data-state="WORKING"] .orb,
       .hud-glass[data-state="CONNECTING"] .orb {
-        background: radial-gradient(circle at 35% 30%, #93c5fd 0%, #0a84ff 60%, #1d4ed8 100%);
-        box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.22), 0 0 10px rgba(10, 132, 255, 0.48);
+        background: radial-gradient(circle at 32% 28%, #bfdbfe 0%, #0a84ff 58%, #1d4ed8 100%);
+        box-shadow:
+          0 0 0 3px rgba(10, 132, 255, 0.20),
+          0 0 11px rgba(10, 132, 255, 0.50),
+          inset 0 1px 1px rgba(255, 255, 255, 0.75);
       }
 
       .hud-glass[data-state="ERROR"] .orb {
-        background: radial-gradient(circle at 35% 30%, #fca5a5 0%, #ef4444 58%, #b91c1c 100%);
-        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22), 0 0 10px rgba(239, 68, 68, 0.48);
+        background: radial-gradient(circle at 32% 28%, #fecaca 0%, #ef4444 56%, #b91c1c 100%);
+        box-shadow:
+          0 0 0 3px rgba(239, 68, 68, 0.20),
+          0 0 11px rgba(239, 68, 68, 0.50),
+          inset 0 1px 1px rgba(255, 255, 255, 0.7);
       }
 
-      /* Ultra-compact Collapsed Pill Trigger (never hidden via visibility to keep focus intact) */
+      /* Ultra-compact Collapsed Pill Trigger */
       .compact-trigger {
         position: relative;
         z-index: 3;
@@ -422,7 +511,7 @@
         white-space: nowrap;
         user-select: none;
         opacity: 1;
-        transition: opacity 140ms ease-out;
+        transition: opacity 150ms ease-out;
       }
 
       .compact-trigger:focus-visible {
@@ -473,14 +562,14 @@
         right: 0;
         z-index: 2;
         width: min(316px, calc(100vw - 32px));
-        padding: 13px 15px 14px;
+        padding: 13px 14px 13px;
         display: flex;
         flex-direction: column;
         gap: 7px;
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        transition: opacity 150ms ease-out, visibility 150ms;
+        transition: opacity 170ms ease-out, visibility 170ms;
         transition-behavior: allow-discrete;
       }
 
@@ -511,7 +600,7 @@
       .exp-title {
         font-size: 13px;
         font-weight: 600;
-        letter-spacing: -0.01em;
+        letter-spacing: -0.015em;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -528,7 +617,7 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        font-size: 11px;
+        font-size: 10.5px;
         font-weight: 500;
         color: var(--lg-ink-3);
         font-variant-numeric: tabular-nums;
@@ -559,11 +648,12 @@
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        transition: background-color 140ms ease-out, color 140ms ease-out;
+        transition: background-color 140ms ease-out, color 140ms ease-out, box-shadow 140ms ease-out;
       }
 
       .pin-btn:hover {
         background: var(--lg-pill-bg);
+        box-shadow: var(--lg-pill-shadow);
         color: var(--lg-ink);
       }
 
@@ -574,6 +664,7 @@
 
       .hud-glass[data-pinned="true"] .pin-btn {
         background: var(--lg-blue-bg);
+        box-shadow: var(--lg-blue-shadow);
         color: var(--lg-blue-ink);
       }
 
@@ -599,6 +690,7 @@
         margin-top: 4px;
       }
 
+      /* Glass-in-Glass Secondary Pill Buttons */
       .pill-btn {
         flex: 1 1 0;
         appearance: none;
@@ -609,10 +701,12 @@
         border: none;
         border-radius: 999px;
         background: var(--lg-pill-bg);
+        box-shadow: var(--lg-pill-shadow);
         color: var(--lg-ink);
         font: inherit;
         font-size: 12px;
         font-weight: 600;
+        letter-spacing: -0.01em;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -620,7 +714,7 @@
         cursor: pointer;
         white-space: nowrap;
         user-select: none;
-        transition: background-color 140ms ease-out, color 140ms ease-out;
+        transition: background 150ms ease-out, box-shadow 150ms ease-out, color 150ms ease-out;
       }
 
       .pill-btn:hover {
@@ -639,6 +733,7 @@
 
       .pill-btn.primary {
         background: var(--lg-blue-bg);
+        box-shadow: var(--lg-blue-shadow);
         color: var(--lg-blue-ink);
       }
 
@@ -646,13 +741,55 @@
         background: var(--lg-blue-hover);
       }
 
-      /* Motion-safe micro-interactions & active pulse ring */
+      /* Motion-Safe Liquid Emergence & Micro-Interactions */
       @media (prefers-reduced-motion: no-preference) {
+        .compact-trigger {
+          transition:
+            opacity 140ms ease-out 80ms,
+            transform 180ms cubic-bezier(0.22, 1, 0.36, 1) 80ms;
+        }
+
+        .hud-glass:hover .compact-trigger,
+        .hud-glass:focus-within .compact-trigger,
+        .hud-glass[data-pinned="true"] .compact-trigger,
+        .hud-glass[data-auto-expand="true"] .compact-trigger {
+          transform: scale(0.94);
+          transition:
+            opacity 85ms ease-out 0ms,
+            transform 110ms ease-out 0ms;
+        }
+
+        .expanded-panel {
+          transform: translateY(-2px) scale(0.975);
+          filter: blur(1.5px);
+          transition:
+            opacity 110ms ease-out 0ms,
+            transform 150ms ease-out 0ms,
+            filter 110ms ease-out 0ms,
+            visibility 110ms 0ms;
+          transition-behavior: allow-discrete;
+        }
+
+        .hud-glass:hover .expanded-panel,
+        .hud-glass:focus-within .expanded-panel,
+        .hud-glass[data-pinned="true"] .expanded-panel,
+        .hud-glass[data-auto-expand="true"] .expanded-panel {
+          transform: translateY(0) scale(1);
+          filter: blur(0);
+          transition:
+            opacity 180ms ease-out 70ms,
+            transform 280ms cubic-bezier(0.22, 1, 0.36, 1) 70ms,
+            filter 180ms ease-out 70ms,
+            visibility 180ms 70ms;
+          transition-behavior: allow-discrete;
+        }
+
         .pill-btn,
         .pin-btn {
           transition:
-            background-color 140ms ease-out,
-            color 140ms ease-out,
+            background 150ms ease-out,
+            box-shadow 150ms ease-out,
+            color 150ms ease-out,
             scale 120ms ease-out;
         }
 
@@ -685,14 +822,22 @@
       }
 
       @media (prefers-reduced-motion: reduce) {
+        .glass-sheen {
+          display: none;
+        }
+
         .compact-trigger,
         .expanded-panel {
           transition-duration: 100ms;
         }
       }
 
-      /* Touch / No-Hover Devices: tap-to-pin + focus-within + active auto-expand */
+      /* Touch / No-Hover Devices */
       @media (hover: none) {
+        .glass-sheen {
+          display: none;
+        }
+
         .hud-glass:hover {
           width: fit-content;
           height: 32px;
@@ -701,6 +846,8 @@
 
         .hud-glass:hover .compact-trigger {
           opacity: 1;
+          transform: none;
+          filter: none;
           pointer-events: auto;
         }
 
@@ -730,6 +877,8 @@
         .hud-glass[data-auto-expand="true"] .expanded-panel {
           opacity: 1;
           visibility: visible;
+          transform: none;
+          filter: none;
           pointer-events: auto;
         }
       }
@@ -752,7 +901,8 @@
         }
 
         .hud-glass::before,
-        .hud-glass::after {
+        .hud-glass::after,
+        .glass-sheen {
           display: none;
         }
 
@@ -762,6 +912,7 @@
           background: ButtonFace;
           color: ButtonText;
           border: 1px solid ButtonText;
+          box-shadow: none;
         }
 
         .pill-btn:focus-visible,
@@ -786,6 +937,7 @@
     card.setAttribute('data-pinned', 'false');
 
     card.innerHTML = `
+      <div class="glass-sheen" aria-hidden="true"></div>
       <button
         type="button"
         id="hudToggleBtn"
@@ -814,7 +966,7 @@
             <span class="exp-meta">
               <span id="badge" class="exp-badge" title="${initialBadgeText}">${initialBadgeText}</span>
               <span class="exp-sep" aria-hidden="true">·</span>
-              <span>v4.1.2</span>
+              <span>v4.1.3</span>
             </span>
             <button
               type="button"
@@ -891,6 +1043,40 @@
     hudState.detailEl = detailEl;
     hudState.newChatBtn = newChatBtn;
     hudState.reconnectBtn = reconnectBtn;
+
+    // Interactive Pointer-Tracked Specular Sheen (rAF-throttled, motion-safe)
+    const canTrackPointer = () =>
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(hover: hover) and (prefers-reduced-motion: no-preference)').matches;
+
+    let pointerRaf = 0;
+    let lastClientX = 0;
+    let lastClientY = 0;
+
+    card.addEventListener('pointermove', (e) => {
+      if (!canTrackPointer()) return;
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+      if (pointerRaf) return;
+      pointerRaf = window.requestAnimationFrame(() => {
+        pointerRaf = 0;
+        const rect = card.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const x = Math.max(0, Math.min(rect.width, lastClientX - rect.left));
+        const y = Math.max(0, Math.min(rect.height, lastClientY - rect.top));
+        card.style.setProperty('--mx', `${x.toFixed(1)}px`);
+        card.style.setProperty('--my', `${y.toFixed(1)}px`);
+        card.style.setProperty('--glow-opacity', '1');
+      });
+    });
+
+    card.addEventListener('pointerleave', () => {
+      if (pointerRaf) {
+        window.cancelAnimationFrame(pointerRaf);
+        pointerRaf = 0;
+      }
+      card.style.setProperty('--glow-opacity', '0');
+    });
 
     const applyPinnedState = (nextPinned) => {
       card.setAttribute('data-pinned', nextPinned ? 'true' : 'false');
@@ -1072,6 +1258,7 @@
 
     window.requestAnimationFrame(syncHudExpandedHeight);
   }
+
 
   // =========================================================================
   // 3. 与 Background Service Worker 建立长连接
