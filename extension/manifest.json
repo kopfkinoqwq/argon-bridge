@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Neon Bridge v4.1.1 (Liquid Glass HUD & Anti-Bloat Auto-Rotation)",
-  "version": "4.1.1",
-  "description": "Neon Bridge v4.1.1: Apple Liquid Glass collapsible HUD, Gemini 4 Neon & High-Thinking Lock, smart clean-slate rotation (>=10 turns / >=12k DOM), and 1:1 routing",
+  "name": "Neon Bridge v4.1.2 (Apple Liquid Glass HUD & Anti-Bloat Auto-Rotation)",
+  "version": "4.1.2",
+  "description": "Neon Bridge v4.1.2: Authentic Apple Liquid Glass translucent pill HUD, Gemini 4 Neon & High-Thinking Lock, smart clean-slate rotation (>=10 turns / >=12k DOM), and 1:1 routing",
   "permissions": [
     "tabs",
     "scripting",

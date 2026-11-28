@@ -1,5 +1,5 @@
 /**
- * Neon Bridge v4.1.1 - Content Script for https://gemini.google.com/*
+ * Neon Bridge v4.1.2 - Content Script for https://gemini.google.com/*
  * Full-Duplex Autonomous Agent Bus, Zero-Touch Clipboard, O(1) Watchdog & Entropy Guard
  * Features:
  * 1. Top-right HUD displaying connection state + active [Project <-> Chat ID] badge
@@ -37,8 +37,10 @@
     hostEl: null,
     cardEl: null,
     toggleBtn: null,
+    pinBtn: null,
+    expandedPanelEl: null,
     dotEl: null,
-    compactLabelEl: null,
+    compactStatusEl: null,
     compactAlertEl: null,
     titleEl: null,
     badgeEl: null,
@@ -46,9 +48,18 @@
     newChatBtn: null,
     reconnectBtn: null,
     themeObserver: null,
+    resizeObserver: null,
     mediaQueryList: null,
     mediaQueryHandler: null,
   };
+
+  function syncHudExpandedHeight() {
+    if (!hudState.cardEl || !hudState.expandedPanelEl) return;
+    const h = Math.ceil(hudState.expandedPanelEl.getBoundingClientRect().height);
+    if (h >= 88) {
+      hudState.cardEl.style.setProperty('--hud-exp-h', `${h}px`);
+    }
+  }
 
   function syncHudPageTheme() {
     const host = hudState.host || hudState.hostEl || document.getElementById('neon-bridge-hud-host');
@@ -149,6 +160,12 @@
       } catch (_) {}
       hudState.themeObserver = null;
     }
+    if (hudState.resizeObserver) {
+      try {
+        hudState.resizeObserver.disconnect();
+      } catch (_) {}
+      hudState.resizeObserver = null;
+    }
     if (hudState.mediaQueryList && hudState.mediaQueryHandler) {
       try {
         if (typeof hudState.mediaQueryList.removeEventListener === 'function') {
@@ -183,126 +200,108 @@
         all: initial;
         display: block;
         color-scheme: light;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        interpolate-size: allow-keywords;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
         font-size: 13px;
         line-height: 1.4;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
-        --hud-radius: 16px;
 
-        /* Apple Liquid Glass - Light Surface Tokens */
-        --hud-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.84) 0%, rgba(244, 247, 252, 0.68) 100%);
-        --hud-bg-solid: rgba(255, 255, 255, 0.96);
-        --hud-border: rgba(15, 23, 42, 0.14);
-        --hud-border-strong: rgba(15, 23, 42, 0.24);
-        --hud-inset-top: rgba(255, 255, 255, 0.94);
-        --hud-inset-bottom: rgba(15, 23, 42, 0.05);
-        --hud-shadow: 0 8px 28px -6px rgba(15, 23, 42, 0.13), 0 2px 8px -2px rgba(15, 23, 42, 0.07);
-        --hud-divider: rgba(15, 23, 42, 0.10);
+        /* Apple Liquid Glass - Light Surface Optical Tokens */
+        --lg-bg:
+          linear-gradient(175deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.16) 46%, rgba(226, 236, 252, 0.24) 100%),
+          radial-gradient(125% 145% at 50% 42%, rgba(255, 255, 255, 0.68) 0%, rgba(246, 249, 255, 0.48) 70%, rgba(255, 255, 255, 0.56) 100%);
+        --lg-bg-solid: rgba(252, 253, 255, 0.96);
+        --lg-rim: linear-gradient(138deg,
+          rgba(255, 255, 255, 1) 0%,
+          rgba(255, 255, 255, 0.72) 22%,
+          rgba(15, 23, 42, 0.09) 48%,
+          rgba(186, 208, 245, 0.44) 72%,
+          rgba(255, 255, 255, 0.96) 100%);
+        --lg-shadow:
+          0 12px 32px -6px rgba(15, 23, 42, 0.13),
+          0 3px 8px -2px rgba(15, 23, 42, 0.065),
+          0 0 0 0.5px rgba(15, 23, 42, 0.08),
+          inset 0 1px 1px rgba(255, 255, 255, 0.96),
+          inset 0 -1.5px 2px rgba(175, 196, 228, 0.26);
 
-        --hud-text-primary: #0f172a;
-        --hud-text-secondary: #334155;
-        --hud-text-muted: #475569;
-
-        --hud-chip-bg: rgba(15, 23, 42, 0.06);
-        --hud-chip-border: rgba(15, 23, 42, 0.12);
-
-        --hud-btn-bg: rgba(15, 23, 42, 0.055);
-        --hud-btn-hover: rgba(15, 23, 42, 0.11);
-        --hud-btn-border: rgba(15, 23, 42, 0.16);
-        --hud-btn-primary-bg: rgba(29, 78, 216, 0.11);
-        --hud-btn-primary-hover: rgba(29, 78, 216, 0.18);
-        --hud-btn-primary-border: rgba(29, 78, 216, 0.28);
-        --hud-btn-primary-text: #1d4ed8;
-
-        --hud-focus: #1d4ed8;
-
-        /* Status Tokens (Light) */
-        --st-standby: #64748b;
-        --st-connected: #047857;
-        --st-connecting: #1d4ed8;
-        --st-working: #4338ca;
-        --st-error: #dc2626;
-        --st-warn: #b45309;
-        --st-warn-bg: rgba(217, 119, 6, 0.13);
-        --st-warn-border: rgba(217, 119, 6, 0.34);
+        --lg-ink: #1d1d1f;
+        --lg-ink-2: rgba(24, 24, 27, 0.78);
+        --lg-ink-3: rgba(24, 24, 27, 0.56);
+        --lg-pill-bg: rgba(15, 23, 42, 0.065);
+        --lg-pill-hover: rgba(15, 23, 42, 0.115);
+        --lg-blue-bg: rgba(0, 122, 255, 0.14);
+        --lg-blue-hover: rgba(0, 122, 255, 0.22);
+        --lg-blue-ink: #005ecb;
+        --lg-focus: #0066cc;
+        --lg-warn: #b45309;
+        --lg-error: #dc2626;
       }
 
       :host([data-theme="dark"]) {
         color-scheme: dark;
 
-        /* Apple Liquid Glass - Dark Surface Tokens */
-        --hud-bg: linear-gradient(155deg, rgba(38, 42, 52, 0.78) 0%, rgba(22, 25, 33, 0.72) 100%);
-        --hud-bg-solid: rgba(24, 28, 36, 0.96);
-        --hud-border: rgba(255, 255, 255, 0.18);
-        --hud-border-strong: rgba(255, 255, 255, 0.30);
-        --hud-inset-top: rgba(255, 255, 255, 0.24);
-        --hud-inset-bottom: rgba(0, 0, 0, 0.28);
-        --hud-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.50), 0 2px 10px -2px rgba(0, 0, 0, 0.32);
-        --hud-divider: rgba(255, 255, 255, 0.12);
+        /* Apple Liquid Glass - Dark Surface Optical Tokens */
+        --lg-bg:
+          linear-gradient(175deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(0, 0, 0, 0.12) 100%),
+          radial-gradient(125% 145% at 50% 42%, rgba(48, 50, 58, 0.58) 0%, rgba(28, 30, 36, 0.46) 72%, rgba(40, 43, 52, 0.54) 100%);
+        --lg-bg-solid: rgba(28, 30, 36, 0.96);
+        --lg-rim: linear-gradient(138deg,
+          rgba(255, 255, 255, 0.54) 0%,
+          rgba(255, 255, 255, 0.19) 28%,
+          rgba(255, 255, 255, 0.04) 52%,
+          rgba(147, 197, 253, 0.24) 76%,
+          rgba(255, 255, 255, 0.38) 100%);
+        --lg-shadow:
+          0 16px 40px -6px rgba(0, 0, 0, 0.58),
+          0 4px 12px -2px rgba(0, 0, 0, 0.34),
+          0 0 0 0.5px rgba(255, 255, 255, 0.13),
+          inset 0 1px 0.5px rgba(255, 255, 255, 0.26),
+          inset 0 -1px 1.5px rgba(255, 255, 255, 0.08);
 
-        --hud-text-primary: #f8fafc;
-        --hud-text-secondary: #cbd5e1;
-        --hud-text-muted: #94a3b8;
-
-        --hud-chip-bg: rgba(255, 255, 255, 0.09);
-        --hud-chip-border: rgba(255, 255, 255, 0.16);
-
-        --hud-btn-bg: rgba(255, 255, 255, 0.08);
-        --hud-btn-hover: rgba(255, 255, 255, 0.16);
-        --hud-btn-border: rgba(255, 255, 255, 0.18);
-        --hud-btn-primary-bg: rgba(96, 165, 250, 0.16);
-        --hud-btn-primary-hover: rgba(96, 165, 250, 0.25);
-        --hud-btn-primary-border: rgba(96, 165, 250, 0.38);
-        --hud-btn-primary-text: #93c5fd;
-
-        --hud-focus: #60a5fa;
-
-        /* Status Tokens (Dark) */
-        --st-standby: #94a3b8;
-        --st-connected: #34d399;
-        --st-connecting: #60a5fa;
-        --st-working: #818cf8;
-        --st-error: #f87171;
-        --st-warn: #fbbf24;
-        --st-warn-bg: rgba(251, 191, 36, 0.16);
-        --st-warn-border: rgba(251, 191, 36, 0.36);
+        --lg-ink: #f5f5f7;
+        --lg-ink-2: rgba(245, 245, 247, 0.78);
+        --lg-ink-3: rgba(245, 245, 247, 0.56);
+        --lg-pill-bg: rgba(255, 255, 255, 0.11);
+        --lg-pill-hover: rgba(255, 255, 255, 0.18);
+        --lg-blue-bg: rgba(10, 132, 255, 0.24);
+        --lg-blue-hover: rgba(10, 132, 255, 0.33);
+        --lg-blue-ink: #68b5ff;
+        --lg-focus: #60a5fa;
+        --lg-warn: #fbbf24;
+        --lg-error: #f87171;
       }
 
       *, *::before, *::after {
         box-sizing: border-box;
       }
 
-      .hud-card {
+      .hud-glass {
         pointer-events: auto;
-        display: grid;
-        grid-template-columns: auto 0fr;
-        grid-template-rows: auto 0fr;
-        max-width: min(356px, calc(100vw - 32px));
-        color: var(--hud-text-primary);
-        background: var(--hud-bg);
-        backdrop-filter: blur(24px) saturate(185%);
-        -webkit-backdrop-filter: blur(24px) saturate(185%);
-        border: 1px solid var(--hud-border);
-        border-radius: var(--hud-radius);
-        box-shadow:
-          var(--hud-shadow),
-          inset 0 1px 0 var(--hud-inset-top),
-          inset 0 -1px 0 var(--hud-inset-bottom);
-        transition:
-          border-color 180ms ease-out,
-          box-shadow 180ms ease-out,
-          background-color 180ms ease-out;
+        position: relative;
+        margin-left: auto;
+        width: fit-content;
+        max-width: calc(100vw - 32px);
+        height: 32px;
+        border-radius: 16px;
+        background: var(--lg-bg);
+        backdrop-filter: blur(22px) saturate(210%) brightness(1.03);
+        -webkit-backdrop-filter: blur(22px) saturate(210%) brightness(1.03);
+        box-shadow: var(--lg-shadow);
+        color: var(--lg-ink);
+        overflow: hidden;
+        --hud-exp-h: 118px;
+        transition: box-shadow 180ms ease-out, background-color 180ms ease-out;
       }
 
       @media (prefers-reduced-motion: no-preference) {
-        .hud-card {
-          transition-property: grid-template-columns, grid-template-rows, border-color, box-shadow, background-color;
-          transition-duration: 380ms, 380ms, 180ms, 180ms, 180ms;
+        .hud-glass {
+          transition-property: width, height, border-radius, box-shadow, background-color;
+          transition-duration: 360ms, 360ms, 360ms, 180ms, 180ms;
           transition-timing-function:
             cubic-bezier(0.22, 1, 0.36, 1),
             cubic-bezier(0.22, 1, 0.36, 1),
-            ease-out,
+            cubic-bezier(0.22, 1, 0.36, 1),
             ease-out,
             ease-out;
           transition-timing-function:
@@ -316,261 +315,272 @@
               0.938 16.7%, 1.017, 1.036 21.4%, 1.032 24.4%,
               1.006 32.1%, 0.997 38.6%, 1.001 53.7%, 1
             ),
-            ease-out,
+            linear(
+              0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%,
+              0.938 16.7%, 1.017, 1.036 21.4%, 1.032 24.4%,
+              1.006 32.1%, 0.997 38.6%, 1.001 53.7%, 1
+            ),
             ease-out,
             ease-out;
         }
       }
 
-      .hud-card:hover,
-      .hud-card:focus-within,
-      .hud-card[data-pinned="true"],
-      .hud-card[data-auto-expand="true"] {
-        grid-template-columns: auto 1fr;
-        grid-template-rows: auto 1fr;
-        border-color: var(--hud-border-strong);
+      .hud-glass:hover,
+      .hud-glass:focus-within,
+      .hud-glass[data-pinned="true"],
+      .hud-glass[data-auto-expand="true"] {
+        width: min(316px, calc(100vw - 32px));
+        height: var(--hud-exp-h);
+        border-radius: 22px;
       }
 
-      .hud-card[data-state="ERROR"] {
-        border-color: var(--st-error);
+      .hud-glass:has(.compact-trigger:focus-visible) {
+        outline: 2px solid var(--lg-focus);
+        outline-offset: 2px;
       }
 
-      .hud-card[data-alert="cooldown"],
-      .hud-card[data-alert="length"] {
-        border-color: var(--st-warn-border);
+      /* Optical Specular Rim Bevel (Fresnel Catchlight) */
+      .hud-glass::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        padding: 1px;
+        border-radius: inherit;
+        background: var(--lg-rim);
+        -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+        mask-composite: exclude;
+        pointer-events: none;
+        z-index: 4;
       }
 
-      /* Row 1, Col 1: Ultra-compact Standby Trigger Capsule */
-      .hud-compact-trigger {
-        grid-column: 1;
-        grid-row: 1;
+      /* Top Optical Caustic Edge Arc */
+      .hud-glass::after {
+        content: "";
+        position: absolute;
+        top: 1px;
+        left: 10%;
+        right: 10%;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+        opacity: 0.72;
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      :host([data-theme="dark"]) .hud-glass::after {
+        opacity: 0.34;
+      }
+
+      .orb {
+        position: relative;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex: 0 0 8px;
+        background: radial-gradient(circle at 35% 30%, #86efac 0%, #22c55e 58%, #15803d 100%);
+        box-shadow: 0 0 0 2.5px rgba(34, 197, 94, 0.18), 0 0 8px rgba(34, 197, 94, 0.42);
+      }
+
+      .hud-glass[data-state="STANDBY"] .orb,
+      .hud-glass[data-alert="cooldown"] .orb,
+      .hud-glass[data-alert="length"] .orb {
+        background: radial-gradient(circle at 35% 30%, #fde68a 0%, #f59e0b 58%, #b45309 100%);
+        box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.18), 0 0 8px rgba(245, 158, 11, 0.36);
+      }
+
+      .hud-glass[data-state="WORKING"] .orb,
+      .hud-glass[data-state="CONNECTING"] .orb {
+        background: radial-gradient(circle at 35% 30%, #93c5fd 0%, #0a84ff 60%, #1d4ed8 100%);
+        box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.22), 0 0 10px rgba(10, 132, 255, 0.48);
+      }
+
+      .hud-glass[data-state="ERROR"] .orb {
+        background: radial-gradient(circle at 35% 30%, #fca5a5 0%, #ef4444 58%, #b91c1c 100%);
+        box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22), 0 0 10px rgba(239, 68, 68, 0.48);
+      }
+
+      /* Ultra-compact Collapsed Pill Trigger (never hidden via visibility to keep focus intact) */
+      .compact-trigger {
+        position: relative;
+        z-index: 3;
         appearance: none;
         margin: 0;
-        padding: 0 11px 0 10px;
-        min-height: 30px;
-        min-width: 24px;
         border: none;
-        border-radius: var(--hud-radius);
+        border-radius: 16px;
         background: transparent;
         color: inherit;
         font: inherit;
+        height: 32px;
+        min-width: 24px;
+        padding: 0 13px 0 11px;
         display: inline-flex;
         align-items: center;
         gap: 7px;
         cursor: pointer;
         white-space: nowrap;
-        text-align: left;
         user-select: none;
-        transition: color 150ms ease-out;
+        opacity: 1;
+        transition: opacity 140ms ease-out;
       }
 
-      .hud-compact-trigger:focus-visible {
-        outline: 2px solid var(--hud-focus);
-        outline-offset: -2px;
+      .compact-trigger:focus-visible {
+        outline: none;
       }
 
-      .status-dot {
-        position: relative;
-        width: 8px;
-        height: 8px;
-        flex: 0 0 8px;
-        border-radius: 50%;
-        background-color: var(--st-standby);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-standby) 22%, transparent);
-        transition: background-color 200ms ease-out, box-shadow 200ms ease-out;
+      .hud-glass:hover .compact-trigger,
+      .hud-glass:focus-within .compact-trigger,
+      .hud-glass[data-pinned="true"] .compact-trigger,
+      .hud-glass[data-auto-expand="true"] .compact-trigger {
+        opacity: 0;
+        pointer-events: none;
       }
 
-      .hud-card[data-state="CONNECTED"] .status-dot {
-        background-color: var(--st-connected);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-connected) 24%, transparent);
-      }
-
-      .hud-card[data-state="CONNECTING"] .status-dot {
-        background-color: var(--st-connecting);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-connecting) 28%, transparent);
-      }
-
-      .hud-card[data-state="WORKING"] .status-dot {
-        background-color: var(--st-working);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-working) 30%, transparent);
-      }
-
-      .hud-card[data-state="ERROR"] .status-dot {
-        background-color: var(--st-error);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-error) 30%, transparent);
-      }
-
-      .hud-card[data-alert="cooldown"] .status-dot,
-      .hud-card[data-alert="length"] .status-dot {
-        background-color: var(--st-warn);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-warn) 28%, transparent);
-      }
-
-      .compact-label {
-        font-size: 12px;
+      .compact-brand {
+        font-size: 12.5px;
         font-weight: 600;
-        letter-spacing: -0.01em;
-        color: var(--hud-text-primary);
+        letter-spacing: -0.015em;
+      }
+
+      .compact-status {
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--lg-ink-2);
       }
 
       .compact-alert {
         display: none;
         align-items: center;
-        justify-content: center;
-        width: 15px;
-        height: 15px;
-        border-radius: 999px;
-        color: var(--st-warn);
-        background: var(--st-warn-bg);
-        flex: 0 0 auto;
+        color: var(--lg-warn);
+        margin-left: -2px;
       }
 
-      .hud-card[data-alert="cooldown"] .compact-alert,
-      .hud-card[data-alert="length"] .compact-alert {
+      .hud-glass[data-alert="cooldown"] .compact-alert,
+      .hud-glass[data-alert="length"] .compact-alert {
         display: inline-flex;
       }
 
-      .hud-card[data-state="ERROR"] .compact-alert {
+      .hud-glass[data-state="ERROR"] .compact-alert {
         display: inline-flex;
-        color: var(--st-error);
-        background: color-mix(in srgb, var(--st-error) 14%, transparent);
+        color: var(--lg-error);
       }
 
-      /* Row 1, Col 2: Expandable Meta Header (Badge + Version + Pin) */
-      .hud-meta-slot {
-        grid-column: 2;
-        grid-row: 1;
-        overflow: hidden;
-        min-width: 0;
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        transition: opacity 160ms ease-out, visibility 160ms;
-        transition-behavior: allow-discrete;
-      }
-
-      .hud-card:hover .hud-meta-slot,
-      .hud-card:focus-within .hud-meta-slot,
-      .hud-card[data-pinned="true"] .hud-meta-slot,
-      .hud-card[data-auto-expand="true"] .hud-meta-slot {
-        opacity: 1;
-        visibility: visible;
-        pointer-events: auto;
-      }
-
-      .hud-meta-inner {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 6px;
-        padding: 0 10px 0 6px;
-        min-width: 176px;
-        white-space: nowrap;
-      }
-
-      .hud-badge {
-        display: inline-flex;
-        align-items: center;
-        max-width: 112px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        padding: 2px 7px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--hud-text-secondary);
-        background: var(--hud-chip-bg);
-        border: 1px solid var(--hud-chip-border);
-      }
-
-      .hud-badge:empty {
-        display: none;
-      }
-
-      .hud-version {
-        font-size: 10.5px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        color: var(--hud-text-muted);
-        padding: 1px 5px;
-        border-radius: 6px;
-        background: var(--hud-chip-bg);
-        border: 1px solid var(--hud-chip-border);
-      }
-
-      .hud-pin-indicator {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 18px;
-        height: 18px;
-        border-radius: 6px;
-        color: var(--hud-text-muted);
-        opacity: 0.55;
-        transition: opacity 150ms ease-out, color 150ms ease-out, background-color 150ms ease-out;
-      }
-
-      .hud-card[data-pinned="true"] .hud-pin-indicator {
-        opacity: 1;
-        color: var(--hud-btn-primary-text);
-        background: var(--hud-btn-primary-bg);
-      }
-
-      /* Row 2, Col 1-2: Expandable Detail & Action Drawer */
-      .hud-drawer {
-        grid-column: 1 / -1;
-        grid-row: 2;
-        width: 0;
-        min-width: 100%;
-        min-height: 0;
-        overflow: hidden;
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-        transition: opacity 160ms ease-out, visibility 160ms;
-        transition-behavior: allow-discrete;
-      }
-
-      .hud-card:hover .hud-drawer,
-      .hud-card:focus-within .hud-drawer,
-      .hud-card[data-pinned="true"] .hud-drawer,
-      .hud-card[data-auto-expand="true"] .hud-drawer {
-        opacity: 1;
-        visibility: visible;
-        pointer-events: auto;
-      }
-
-      .hud-drawer-inner {
-        padding: 8px 10px 10px;
-        border-top: 1px solid var(--hud-divider);
+      /* Expanded Liquid Glass Floating Popover Layer */
+      .expanded-panel {
+        position: absolute;
+        top: 0;
+        right: 0;
+        z-index: 2;
+        width: min(316px, calc(100vw - 32px));
+        padding: 13px 15px 14px;
         display: flex;
         flex-direction: column;
+        gap: 7px;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 150ms ease-out, visibility 150ms;
+        transition-behavior: allow-discrete;
+      }
+
+      .hud-glass:hover .expanded-panel,
+      .hud-glass:focus-within .expanded-panel,
+      .hud-glass[data-pinned="true"] .expanded-panel,
+      .hud-glass[data-auto-expand="true"] .expanded-panel {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+      }
+
+      .exp-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
         gap: 8px;
       }
 
-      .hud-info {
+      .exp-title-wrap {
         display: flex;
-        flex-direction: column;
-        gap: 2px;
+        align-items: center;
+        gap: 8px;
         min-width: 0;
+        flex: 1 1 auto;
       }
 
-      .hud-title {
-        font-size: 12.5px;
+      .exp-title {
+        font-size: 13px;
         font-weight: 600;
-        color: var(--hud-text-primary);
+        letter-spacing: -0.01em;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
 
-      .hud-detail {
-        font-size: 11.5px;
-        color: var(--hud-text-secondary);
-        line-height: 1.42;
+      .exp-right {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .exp-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--lg-ink-3);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .exp-badge {
+        max-width: 78px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .exp-badge:empty,
+      .exp-badge:empty + .exp-sep {
+        display: none;
+      }
+
+      .pin-btn {
+        appearance: none;
+        width: 24px;
+        height: 24px;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--lg-ink-3);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background-color 140ms ease-out, color 140ms ease-out;
+      }
+
+      .pin-btn:hover {
+        background: var(--lg-pill-bg);
+        color: var(--lg-ink);
+      }
+
+      .pin-btn:focus-visible {
+        outline: 2px solid var(--lg-focus);
+        outline-offset: 2px;
+      }
+
+      .hud-glass[data-pinned="true"] .pin-btn {
+        background: var(--lg-blue-bg);
+        color: var(--lg-blue-ink);
+      }
+
+      .exp-detail {
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--lg-ink-2);
         word-break: break-word;
         display: -webkit-box;
         -webkit-line-clamp: 2;
@@ -578,30 +588,30 @@
         overflow: hidden;
       }
 
-      .hud-detail:empty {
+      .exp-detail:empty {
         display: none;
       }
 
-      .hud-actions {
+      .exp-actions {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding-top: 2px;
+        gap: 8px;
+        margin-top: 4px;
       }
 
-      .hud-btn {
+      .pill-btn {
         flex: 1 1 0;
         appearance: none;
         margin: 0;
-        padding: 0 10px;
-        min-height: 28px;
+        padding: 0 12px;
+        min-height: 30px;
         min-width: 28px;
-        border-radius: 10px;
-        border: 1px solid var(--hud-btn-border);
-        background: var(--hud-btn-bg);
-        color: var(--hud-text-primary);
+        border: none;
+        border-radius: 999px;
+        background: var(--lg-pill-bg);
+        color: var(--lg-ink);
         font: inherit;
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 600;
         display: inline-flex;
         align-items: center;
@@ -610,122 +620,114 @@
         cursor: pointer;
         white-space: nowrap;
         user-select: none;
-        transition:
-          background-color 140ms ease-out,
-          border-color 140ms ease-out,
-          color 140ms ease-out;
+        transition: background-color 140ms ease-out, color 140ms ease-out;
       }
 
-      .hud-btn:hover {
-        background: var(--hud-btn-hover);
-        border-color: var(--hud-border-strong);
+      .pill-btn:hover {
+        background: var(--lg-pill-hover);
       }
 
-      .hud-btn:focus-visible {
-        outline: 2px solid var(--hud-focus);
+      .pill-btn:focus-visible {
+        outline: 2px solid var(--lg-focus);
         outline-offset: 2px;
       }
 
-      .hud-btn:disabled {
-        opacity: 0.55;
+      .pill-btn:disabled {
+        opacity: 0.52;
         cursor: not-allowed;
       }
 
-      .hud-btn-primary {
-        background: var(--hud-btn-primary-bg);
-        border-color: var(--hud-btn-primary-border);
-        color: var(--hud-btn-primary-text);
+      .pill-btn.primary {
+        background: var(--lg-blue-bg);
+        color: var(--lg-blue-ink);
       }
 
-      .hud-btn-primary:hover {
-        background: var(--hud-btn-primary-hover);
+      .pill-btn.primary:hover {
+        background: var(--lg-blue-hover);
       }
 
-      .hud-btn svg {
-        width: 13px;
-        height: 13px;
-        flex: 0 0 13px;
-      }
-
-      /* Motion-Safe Micro-Interactions & Active Pulse Ring */
+      /* Motion-safe micro-interactions & active pulse ring */
       @media (prefers-reduced-motion: no-preference) {
-        .hud-btn {
+        .pill-btn,
+        .pin-btn {
           transition:
             background-color 140ms ease-out,
-            border-color 140ms ease-out,
             color 140ms ease-out,
             scale 120ms ease-out;
         }
 
-        .hud-btn:active:not(:disabled) {
-          scale: 0.96;
+        .pill-btn:active:not(:disabled),
+        .pin-btn:active {
+          scale: 0.965;
         }
 
-        .hud-card[data-state="CONNECTING"] .status-dot::after,
-        .hud-card[data-state="WORKING"] .status-dot::after {
+        .hud-glass[data-state="CONNECTING"] .orb::after,
+        .hud-glass[data-state="WORKING"] .orb::after {
           content: "";
           position: absolute;
           inset: -3px;
           border-radius: 50%;
-          border: 1.5px solid currentColor;
-          opacity: 0.7;
-          animation: hud-pulse-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+          border: 1.5px solid #0a84ff;
+          opacity: 0.72;
+          animation: hud-orb-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
         }
 
-        .hud-card[data-state="CONNECTING"] .status-dot {
-          color: var(--st-connecting);
-        }
-
-        .hud-card[data-state="WORKING"] .status-dot {
-          color: var(--st-working);
-        }
-
-        @keyframes hud-pulse-ring {
+        @keyframes hud-orb-pulse {
           0% {
             transform: scale(0.85);
             opacity: 0.75;
           }
           100% {
-            transform: scale(2.1);
+            transform: scale(2.15);
             opacity: 0;
           }
         }
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .hud-meta-slot,
-        .hud-drawer {
+        .compact-trigger,
+        .expanded-panel {
           transition-duration: 100ms;
         }
       }
 
       /* Touch / No-Hover Devices: tap-to-pin + focus-within + active auto-expand */
       @media (hover: none) {
-        .hud-card:hover {
-          grid-template-columns: auto 0fr;
-          grid-template-rows: auto 0fr;
+        .hud-glass:hover {
+          width: fit-content;
+          height: 32px;
+          border-radius: 16px;
         }
 
-        .hud-card:hover .hud-meta-slot,
-        .hud-card:hover .hud-drawer {
+        .hud-glass:hover .compact-trigger {
+          opacity: 1;
+          pointer-events: auto;
+        }
+
+        .hud-glass:hover .expanded-panel {
           opacity: 0;
           visibility: hidden;
           pointer-events: none;
         }
 
-        .hud-card[data-pinned="true"],
-        .hud-card[data-auto-expand="true"],
-        .hud-card:focus-within {
-          grid-template-columns: auto 1fr;
-          grid-template-rows: auto 1fr;
+        .hud-glass:focus-within,
+        .hud-glass[data-pinned="true"],
+        .hud-glass[data-auto-expand="true"] {
+          width: min(316px, calc(100vw - 32px));
+          height: var(--hud-exp-h);
+          border-radius: 22px;
         }
 
-        .hud-card[data-pinned="true"] .hud-meta-slot,
-        .hud-card[data-pinned="true"] .hud-drawer,
-        .hud-card[data-auto-expand="true"] .hud-meta-slot,
-        .hud-card[data-auto-expand="true"] .hud-drawer,
-        .hud-card:focus-within .hud-meta-slot,
-        .hud-card:focus-within .hud-drawer {
+        .hud-glass:focus-within .compact-trigger,
+        .hud-glass[data-pinned="true"] .compact-trigger,
+        .hud-glass[data-auto-expand="true"] .compact-trigger {
+          opacity: 0;
+          pointer-events: none;
+        }
+
+        .hud-glass:focus-within .expanded-panel,
+        .hud-glass[data-pinned="true"] .expanded-panel,
+        .hud-glass[data-auto-expand="true"] .expanded-panel {
           opacity: 1;
           visibility: visible;
           pointer-events: auto;
@@ -734,14 +736,14 @@
 
       /* Solid Frosted Fallback without backdrop-filter */
       @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-        .hud-card {
-          background: var(--hud-bg-solid);
+        .hud-glass {
+          background: var(--lg-bg-solid);
         }
       }
 
       /* Windows High Contrast / Forced Colors Mode */
       @media (forced-colors: active) {
-        .hud-card {
+        .hud-glass {
           background: Canvas;
           color: CanvasText;
           border: 1px solid CanvasText;
@@ -749,30 +751,26 @@
           backdrop-filter: none;
         }
 
-        .hud-drawer-inner {
-          border-top-color: CanvasText;
+        .hud-glass::before,
+        .hud-glass::after {
+          display: none;
         }
 
-        .hud-badge,
-        .hud-version {
-          background: Canvas;
-          color: CanvasText;
-          border: 1px solid CanvasText;
-        }
-
-        .hud-btn,
-        .hud-btn-primary {
+        .pill-btn,
+        .pill-btn.primary,
+        .pin-btn {
           background: ButtonFace;
           color: ButtonText;
           border: 1px solid ButtonText;
         }
 
-        .hud-btn:focus-visible,
-        .hud-compact-trigger:focus-visible {
+        .pill-btn:focus-visible,
+        .pin-btn:focus-visible,
+        .hud-glass:has(.compact-trigger:focus-visible) {
           outline: 2px solid Highlight;
         }
 
-        .status-dot {
+        .orb {
           forced-color-adjust: none;
           border: 1px solid CanvasText;
         }
@@ -780,7 +778,7 @@
     `;
 
     const card = document.createElement('section');
-    card.className = 'hud-card';
+    card.className = 'hud-glass';
     card.setAttribute('aria-label', 'Neon Bridge 状态面板');
     card.setAttribute('data-state', 'STANDBY');
     card.setAttribute('data-alert', 'none');
@@ -791,13 +789,14 @@
       <button
         type="button"
         id="hudToggleBtn"
-        class="hud-compact-trigger"
+        class="compact-trigger"
         aria-expanded="false"
         aria-label="展开或固定 Neon Bridge 状态面板"
         title="悬停展开或点击固定状态面板"
       >
-        <span id="dot" class="status-dot" aria-hidden="true"></span>
-        <span id="compactLabel" class="compact-label">Neon · 待命</span>
+        <span id="dot" class="orb" aria-hidden="true"></span>
+        <span class="compact-brand">Neon</span>
+        <span id="compactStatus" class="compact-status">待命</span>
         <span id="compactAlert" class="compact-alert" aria-hidden="true">
           <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
             <path d="M8.982 1.566a1.13 1.13 0 0 0-1.964 0L.165 13.233c-.457.778.091 1.767.982 1.767h13.706c.89 0 1.438-.99.982-1.767L8.982 1.566zM8 5c.535 0 .954.462.9.995l-.35 3.507a.552.552 0 0 1-1.1 0L7.1 5.995A.905.905 0 0 1 8 5zm.002 6a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/>
@@ -805,51 +804,59 @@
         </span>
       </button>
 
-      <div class="hud-meta-slot">
-        <div class="hud-meta-inner">
-          <span id="badge" class="hud-badge" title="${initialBadgeText}">${initialBadgeText}</span>
-          <span class="hud-version">v4.1.1</span>
-          <span class="hud-pin-indicator" aria-hidden="true" title="固定显示">
-            <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
-              <path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a5.927 5.927 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707-.195-.195.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a5.922 5.922 0 0 1 1.013.16l3.134-3.133a2.772 2.772 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146z"/>
-            </svg>
-          </span>
+      <div id="expandedPanel" class="expanded-panel">
+        <div class="exp-header">
+          <div class="exp-title-wrap">
+            <span class="orb" aria-hidden="true"></span>
+            <span id="title" class="exp-title">Neon Bridge</span>
+          </div>
+          <div class="exp-right">
+            <span class="exp-meta">
+              <span id="badge" class="exp-badge" title="${initialBadgeText}">${initialBadgeText}</span>
+              <span class="exp-sep" aria-hidden="true">·</span>
+              <span>v4.1.2</span>
+            </span>
+            <button
+              type="button"
+              id="hudPinBtn"
+              class="pin-btn"
+              aria-pressed="false"
+              aria-label="固定或取消固定面板"
+              title="点击固定展开面板"
+            >
+              <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor" aria-hidden="true">
+                <path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1 0 .707c-.48.48-1.072.588-1.503.588-.177 0-.335-.018-.46-.039l-3.134 3.134a5.927 5.927 0 0 1 .16 1.013c.046.702-.032 1.687-.72 2.375a.5.5 0 0 1-.707 0l-2.829-2.828-3.182 3.182c-.195.195-1.219.902-1.414.707-.195-.195.512-1.22.707-1.414l3.182-3.182-2.828-2.829a.5.5 0 0 1 0-.707c.688-.688 1.673-.767 2.375-.72a5.922 5.922 0 0 1 1.013.16l3.134-3.133a2.772 2.772 0 0 1-.04-.461c0-.43.108-1.022.589-1.503a.5.5 0 0 1 .353-.146z"/>
+              </svg>
+            </button>
+          </div>
         </div>
-      </div>
-
-      <div class="hud-drawer">
-        <div class="hud-drawer-inner">
-          <div class="hud-info" aria-live="polite">
-            <div id="title" class="hud-title">Neon Bridge</div>
-            <div id="detail" class="hud-detail">初始化中...</div>
-          </div>
-          <div class="hud-actions">
-            <button
-              type="button"
-              id="newChatBtn"
-              class="hud-btn"
-              aria-label="开启全新纯净会话"
-              title="开启全新会话，释放膨胀的 DOM 节点与网页卡顿"
-            >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-                <path d="M8 3.2v9.6M3.2 8h9.6"/>
-              </svg>
-              <span>新开会话</span>
-            </button>
-            <button
-              type="button"
-              id="reconnectBtn"
-              class="hud-btn hud-btn-primary"
-              aria-label="立即连接本地 17420 端口"
-              title="手动触发连接本地 17420 端口"
-            >
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.61"/>
-                <path d="M13.5 2.75v2.75h-2.75"/>
-              </svg>
-              <span>立即连接</span>
-            </button>
-          </div>
+        <div id="detail" class="exp-detail" aria-live="polite">初始化中...</div>
+        <div class="exp-actions">
+          <button
+            type="button"
+            id="newChatBtn"
+            class="pill-btn"
+            aria-label="开启全新纯净会话"
+            title="开启全新会话，释放膨胀的 DOM 节点与网页卡顿"
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M8 3.2v9.6M3.2 8h9.6"/>
+            </svg>
+            <span>新开对话</span>
+          </button>
+          <button
+            type="button"
+            id="reconnectBtn"
+            class="pill-btn primary"
+            aria-label="立即连接本地 17420 端口"
+            title="手动触发连接本地 17420 端口"
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.61"/>
+              <path d="M13.5 2.75v2.75h-2.75"/>
+            </svg>
+            <span>立即连接</span>
+          </button>
         </div>
       </div>
     `;
@@ -859,8 +866,10 @@
     document.documentElement.appendChild(host);
 
     const toggleBtn = shadow.getElementById('hudToggleBtn');
+    const pinBtn = shadow.getElementById('hudPinBtn');
+    const expandedPanelEl = shadow.getElementById('expandedPanel');
     const dotEl = shadow.getElementById('dot');
-    const compactLabelEl = shadow.getElementById('compactLabel');
+    const compactStatusEl = shadow.getElementById('compactStatus');
     const compactAlertEl = shadow.getElementById('compactAlert');
     const titleEl = shadow.getElementById('title');
     const badgeEl = shadow.getElementById('badge');
@@ -872,8 +881,10 @@
     hudState.hostEl = host;
     hudState.cardEl = card;
     hudState.toggleBtn = toggleBtn;
+    hudState.pinBtn = pinBtn;
+    hudState.expandedPanelEl = expandedPanelEl;
     hudState.dotEl = dotEl;
-    hudState.compactLabelEl = compactLabelEl;
+    hudState.compactStatusEl = compactStatusEl;
     hudState.compactAlertEl = compactAlertEl;
     hudState.titleEl = titleEl;
     hudState.badgeEl = badgeEl;
@@ -881,20 +892,25 @@
     hudState.newChatBtn = newChatBtn;
     hudState.reconnectBtn = reconnectBtn;
 
-    toggleBtn.addEventListener('click', () => {
-      const nextPinned = card.getAttribute('data-pinned') !== 'true';
+    const applyPinnedState = (nextPinned) => {
       card.setAttribute('data-pinned', nextPinned ? 'true' : 'false');
       const isExpanded = nextPinned || card.getAttribute('data-auto-expand') === 'true';
       toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
       toggleBtn.title = nextPinned ? '已固定面板，点击取消固定' : '悬停展开或点击固定状态面板';
-    });
+      pinBtn.setAttribute('aria-pressed', nextPinned ? 'true' : 'false');
+      pinBtn.title = nextPinned ? '已固定，点击取消固定' : '点击固定展开面板';
+    };
+
+    const onTogglePin = () => {
+      applyPinnedState(card.getAttribute('data-pinned') !== 'true');
+    };
+
+    toggleBtn.addEventListener('click', onTogglePin);
+    pinBtn.addEventListener('click', onTogglePin);
 
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        card.setAttribute('data-pinned', 'false');
-        const isExpanded = card.getAttribute('data-auto-expand') === 'true';
-        toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-        toggleBtn.title = '悬停展开或点击固定状态面板';
+        applyPinnedState(false);
         if (shadow.activeElement && typeof shadow.activeElement.blur === 'function') {
           shadow.activeElement.blur();
         }
@@ -935,6 +951,13 @@
         }
       } catch (_) {}
     });
+
+    if (typeof ResizeObserver === 'function' && expandedPanelEl) {
+      const resizeObserver = new ResizeObserver(() => syncHudExpandedHeight());
+      resizeObserver.observe(expandedPanelEl);
+      hudState.resizeObserver = resizeObserver;
+    }
+    syncHudExpandedHeight();
 
     syncHudPageTheme();
 
@@ -997,12 +1020,12 @@
       normalizedState === 'CONNECTING' ||
       normalizedState === 'ERROR';
 
-    const compactLabelMap = {
-      STANDBY: isCooldown ? 'Neon · 冷却中' : isTooLong ? 'Neon · 建议新开' : 'Neon · 待命',
-      CONNECTED: isTooLong ? 'Neon · 建议新开' : 'Neon · 已连接',
-      CONNECTING: 'Neon · 连接中',
-      WORKING: 'Neon · 执行中',
-      ERROR: 'Neon · 异常',
+    const compactStatusMap = {
+      STANDBY: isCooldown ? '冷却中' : isTooLong ? '建议新开' : '待命',
+      CONNECTED: isTooLong ? '建议新开' : '已连接',
+      CONNECTING: '连接中',
+      WORKING: '思考中',
+      ERROR: '异常',
     };
 
     if (hudState.cardEl) {
@@ -1011,11 +1034,11 @@
       hudState.cardEl.setAttribute('data-auto-expand', shouldAutoExpand ? 'true' : 'false');
     }
 
-    hudState.dotEl.className = `status-dot ${normalizedState}`;
+    hudState.dotEl.className = `orb ${normalizedState}`;
     hudState.dotEl.setAttribute('data-state', normalizedState);
 
-    if (hudState.compactLabelEl) {
-      hudState.compactLabelEl.textContent = compactLabelMap[normalizedState];
+    if (hudState.compactStatusEl) {
+      hudState.compactStatusEl.textContent = compactStatusMap[normalizedState];
     }
 
     if (hudState.titleEl && safeTitle) {
@@ -1046,6 +1069,8 @@
         shouldAutoExpand || hudState.cardEl.getAttribute('data-pinned') === 'true';
       hudState.toggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
     }
+
+    window.requestAnimationFrame(syncHudExpandedHeight);
   }
 
   // =========================================================================
