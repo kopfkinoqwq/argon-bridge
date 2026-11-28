@@ -1,5 +1,5 @@
 /**
- * Neon Bridge v4.0.1 - Content Script for https://gemini.google.com/*
+ * Neon Bridge v4.0.2 - Content Script for https://gemini.google.com/*
  * Full-Duplex Autonomous Agent Bus, Zero-Touch Clipboard, O(1) Watchdog & Entropy Guard
  * Features:
  * 1. Top-right HUD displaying connection state + active [Project <-> Chat ID] badge
@@ -169,7 +169,7 @@
         <div class="text-col">
           <div class="title-row">
             <span class="title" id="title">Neon Bridge</span>
-            <span class="version-badge">v4.0.1</span>
+            <span class="version-badge">v4.0.2</span>
             <span class="project-badge" id="badge">${initialChatId ? '#' + initialChatId.slice(0, 8) : 'New Chat'}</span>
           </div>
           <span class="detail" id="detail">初始化中...</span>
@@ -1151,9 +1151,12 @@
   function isModelPillShowingExplicitHigh(btn) {
     if (!btn) return false;
     const clean = getCleanElementText(btn);
-    // 仅当可见文本明确以 "高" 或 "High" 作为独立词/后缀呈现时才有效（如 "Neon 高"、"Neon · 高"、"Neon High"）
+    // 仅当可见文本明确以 "高" 或 "High" 作为独立词/后缀呈现时才有效（支持无空格粘连如 "Neon高"、"4 Neon高"、"Neon · 高"、"Neon High"）
     if (/(\b(low|medium|minimal)\b|低|中)/i.test(clean)) return false;
-    return /(\s|·|-|\()+(high|高)(\)|\s|$)/i.test(clean) || /^(高|high)$/i.test(clean);
+    return (
+      /(\s|·|-|\(|^)(high|高)(\)|\s|$)/i.test(clean) ||
+      /(?:neon|neno|argon|pro|flash|4)\s*(?:高|high)$/i.test(clean)
+    );
   }
 
   /**
@@ -1353,7 +1356,12 @@
       );
 
       await simulateRealClick(switcherBtn);
-      await sleep(350);
+      await sleep(250);
+      if (getVisibleMenuOverlays().length === 0) {
+        try { switcherBtn.focus({ preventScroll: true }); } catch (_) {}
+        switcherBtn.click();
+        await sleep(350);
+      }
 
       let modelOpt = null;
       const modelWaitStart = Date.now();
@@ -1375,8 +1383,15 @@
         }
         finalModelLabel = modelOpt.fullText || preferredModel;
       } else {
-        console.warn('[Neon-Bridge] 未能在菜单中命中目标模型关键词:', targetModelKeywords);
-        reportStatus('⚠️ 模型切换提示', `菜单未匹配到 [${preferredModel}]，尝试以当前模型继续...`);
+        const container = document.querySelector('.cdk-overlay-container') || document.body;
+        const overlayItems = Array.from(container.querySelectorAll(INTERACTIVE_ITEM_HOST_SELECTOR))
+          .filter(isVisible)
+          .slice(0, 6)
+          .map((el) => getCleanElementText(el))
+          .filter(Boolean)
+          .join(' | ');
+        console.warn('[Neon-Bridge] 未能在菜单中命中目标模型关键词:', targetModelKeywords, '可见菜单项:', overlayItems);
+        reportStatus('⚠️ 模型切换提示', overlayItems ? `菜单可见项: [${overlayItems}]` : `菜单未打开或无匹配 [${preferredModel}]`);
       }
 
       // ---------------------------------------------------------------------
@@ -1806,6 +1821,8 @@
     const clone = container.cloneNode(true);
 
     const noiseSelectors = [
+      'user-query',
+      '.user-query-container',
       '.code-block-decoration',
       '.code-header',
       'button',
@@ -1998,8 +2015,14 @@
    */
   function extractDomFallback(activeTurnNode) {
     if (!activeTurnNode) return '';
-    const markdownContainer =
-      activeTurnNode.querySelector('.markdown, message-content, [class*="markdown-main-panel"]') || activeTurnNode;
+    const targetScope =
+      (activeTurnNode.matches?.('.conversation-container')
+        ? activeTurnNode.querySelector('model-response, [data-message-author-role="model"]')
+        : null) || activeTurnNode;
+    const candidates = Array.from(
+      targetScope.querySelectorAll('.markdown, message-content, [class*="markdown-main-panel"]')
+    ).filter((el) => !el.closest('user-query') && !el.closest('model-thoughts'));
+    const markdownContainer = candidates[candidates.length - 1] || targetScope;
     const domMd = convertDomNodeToMarkdown(markdownContainer);
     if (domMd && domMd.trim().length > 0) return domMd.trim();
     return (markdownContainer.innerText || markdownContainer.textContent || '').trim();
@@ -2079,15 +2102,17 @@
   class TailScopedWatchdog {
     constructor() {
       this.chatHistorySelector = 'infinite-scroller, [data-test-id="chat-history-container"], main';
-      this.turnTagSelector = 'model-response, .conversation-container, [data-message-author-role="model"]';
+      this.turnTagSelector = 'model-response, .model-response-text, div[data-message-author-role="model"]';
     }
 
     /**
-     * 步骤 1：在点击 Send 按钮【之前】调用，记录当前对话流的尾锚点快照
+     * 步骤 1：在点击 Send 按钮【之前】调用，记录当前模型回复流的尾锚点快照（严格排除 user-query 与外层 conversation-container）
      */
     createPreSubmitAnchor() {
       const scroller = document.querySelector(this.chatHistorySelector) || document.body;
-      const allTurns = scroller.querySelectorAll(this.turnTagSelector);
+      const allTurns = Array.from(scroller.querySelectorAll(this.turnTagSelector)).filter(
+        (el) => !el.closest('user-query')
+      );
       const lastTurnBeforeSubmit = allTurns.length > 0 ? allTurns[allTurns.length - 1] : null;
 
       if (lastTurnBeforeSubmit) {
@@ -2103,26 +2128,28 @@
     }
 
     /**
-     * 步骤 2：点击 Send 后，原子锁定新增的 model-response 节点
-     * 仅观察容器直接子层级变化，一旦捕获立即断开观察器
+     * 步骤 2：点击 Send 后，原子锁定新增的 model-response 节点（绝不误锁 user-query 容器）
      */
-    async lockNewResponseNode(anchor, timeoutMs = 20000) {
+    async lockNewResponseNode(anchor, timeoutMs = 35000) {
       const { scroller, lastTurnBeforeSubmit } = anchor;
 
-      // 快速路径检查：是否已经同步挂载
       const findNewNode = () => {
         if (lastTurnBeforeSubmit && lastTurnBeforeSubmit.isConnected) {
-          // 优先通过兄弟节点链向后顺藤摸瓜 (O(1) 指针跳转，完全不扫全表)
           let cursor = lastTurnBeforeSubmit.closest('.conversation-container') || lastTurnBeforeSubmit;
           while (cursor.nextElementSibling) {
             cursor = cursor.nextElementSibling;
-            if (cursor.matches?.(this.turnTagSelector)) return cursor;
-            const inner = cursor.querySelector?.('model-response');
-            if (inner) return inner;
+            if (cursor.matches?.(this.turnTagSelector) && !cursor.closest('user-query')) {
+              return cursor;
+            }
+            const inner = cursor.querySelector?.(this.turnTagSelector);
+            if (inner && !inner.closest('user-query')) {
+              return inner;
+            }
           }
         }
-        // 兜底检查队尾元素是否不等于锚点
-        const currentTurns = scroller.querySelectorAll(this.turnTagSelector);
+        const currentTurns = Array.from(scroller.querySelectorAll(this.turnTagSelector)).filter(
+          (el) => !el.closest('user-query')
+        );
         const newest = currentTurns[currentTurns.length - 1];
         if (newest && newest !== lastTurnBeforeSubmit) {
           return newest;
@@ -2203,10 +2230,13 @@
           }
         }
 
-        // 2. 局部读取当前正文长度 (仅查询局部 markdown 节点，耗时 < 0.2ms，零布局重排)
-        const contentBox =
-          activeTurnNode.querySelector('.markdown, message-content') || activeTurnNode;
-        const currentLength = (contentBox.textContent || '').trim().length;
+        // 2. 局部读取当前正文长度 (严格排除 user-query 与 model-thoughts 思考折叠区)
+        const contentCandidates = Array.from(
+          activeTurnNode.querySelectorAll('.markdown, message-content')
+        ).filter((el) => !el.closest('user-query') && !el.closest('model-thoughts'));
+        const hasThoughtsOnly = contentCandidates.length === 0 && Boolean(activeTurnNode.querySelector('model-thoughts'));
+        const contentBox = contentCandidates[contentCandidates.length - 1] || activeTurnNode;
+        const currentLength = hasThoughtsOnly ? 0 : (contentBox.textContent || '').trim().length;
 
         if (currentLength > 0 && !telemetry.firstContentTokenAt) {
           telemetry.firstContentTokenAt = Math.round(performance.now() - anchor.submitTimestamp);
@@ -2340,7 +2370,7 @@
       })();
 
       // 4. 原子锁定新增的 model-response 尾节点 (O(1) 复杂度，完全不扫全表)
-      const latestResponseNode = await watchdog.lockNewResponseNode(anchor, 20000);
+      const latestResponseNode = await watchdog.lockNewResponseNode(anchor, 35000);
 
       // 5. 在局部子树内执行高能效看门狗轮询，配合 CoT 遥测锁与四重门禁校验
       const { status, telemetry } = await watchdog.waitForResponseComplete(latestResponseNode, anchor, {

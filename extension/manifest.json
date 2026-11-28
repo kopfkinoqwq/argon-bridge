@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Neon Bridge v4.0.1 (Gemini 4 Neon Lock, Switcher Wait & Watchdog Quiescence Guard)",
-  "version": "4.0.1",
-  "description": "Neon Bridge v4.0.1: Targets Web Gemini Neon (with Neno compatibility), resilient switcher wait, Copy fonticon support & Watchdog quiescence completion",
+  "name": "Neon Bridge v4.0.2 (Strict model-response Lock, Neon高 Pill & Click Fallback)",
+  "version": "4.0.2",
+  "description": "Neon Bridge v4.0.2: Targets model-response excluding user-query, recognizes compact Neon高 pill, and ensures menu click fallback",
   "permissions": [
     "tabs",
     "scripting",
