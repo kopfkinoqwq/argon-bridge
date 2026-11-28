@@ -1,5 +1,5 @@
 /**
- * Neon Bridge v4.0.0 - Content Script for https://gemini.google.com/*
+ * Neon Bridge v4.0.1 - Content Script for https://gemini.google.com/*
  * Full-Duplex Autonomous Agent Bus, Zero-Touch Clipboard, O(1) Watchdog & Entropy Guard
  * Features:
  * 1. Top-right HUD displaying connection state + active [Project <-> Chat ID] badge
@@ -169,7 +169,7 @@
         <div class="text-col">
           <div class="title-row">
             <span class="title" id="title">Neon Bridge</span>
-            <span class="version-badge">v4.0.0</span>
+            <span class="version-badge">v4.0.1</span>
             <span class="project-badge" id="badge">${initialChatId ? '#' + initialChatId.slice(0, 8) : 'New Chat'}</span>
           </div>
           <span class="detail" id="detail">初始化中...</span>
@@ -1076,10 +1076,25 @@
    * 定位底部输入栏或顶部模型切换器药丸按钮
    */
   function findModelSwitcherButton() {
-    const explicitSelectors = [
+    const strictContainerSelectors = [
       'bard-mode-switcher button',
       '[data-test-id="bard-mode-menu-button"]',
       '[data-test-id*="model-selector"]',
+      'model-picker button',
+    ];
+
+    for (const sel of strictContainerSelectors) {
+      const btns = Array.from(document.querySelectorAll(sel));
+      for (const btn of btns) {
+        if (!isVisible(btn)) continue;
+        const text = getCleanElementText(btn);
+        if (text.length > 0 && text.length <= 48) {
+          return btn;
+        }
+      }
+    }
+
+    const explicitSelectors = [
       'input-area-v2 button[aria-haspopup="menu"]',
       'rich-textarea ~ * button[aria-haspopup="menu"]',
       'button[aria-label*="model" i]',
@@ -1092,7 +1107,7 @@
       for (const btn of btns) {
         if (!isVisible(btn)) continue;
         const desc = getElementDescriptor(btn);
-        if (/flash|neon|neno|argon|pro|advanced|gemini|\d\.\d/i.test(desc)) {
+        if (/flash|neon|neno|argon|pro|advanced|gemini|think|fast|思考|快速|\d\.\d/i.test(desc)) {
           return btn;
         }
       }
@@ -1108,12 +1123,22 @@
       if (
         text.length > 0 &&
         text.length <= 32 &&
-        /\b(flash|neon|neno|argon|pro|advanced|deep\s*think)\b/i.test(text)
+        (/\b(flash|neon|neno|argon|pro|advanced|deep\s*think|thinking|fast)\b/i.test(text) || /^(思考|快速|极速|高|中|低)$/.test(text))
       ) {
         return btn;
       }
     }
     return null;
+  }
+
+  async function waitForModelSwitcherButton(maxWaitMs = 3500) {
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      const btn = findModelSwitcherButton();
+      if (btn) return btn;
+      await sleep(150);
+    }
+    return findModelSwitcherButton();
   }
 
   // 会话级高思考锁定状态缓存（按 chatId 记录，同一会话内成功锁定一次后不再重复弹窗，新会话或无 chatId 则强制主动执行锁定）
@@ -1288,8 +1313,14 @@
     let thinkingLocked = false;
 
     try {
-      const switcherBtn = findModelSwitcherButton();
+      const switcherBtn = await waitForModelSwitcherButton(3500);
       if (!switcherBtn) {
+        const menuBtns = Array.from(document.querySelectorAll('button[aria-haspopup="menu"], bard-mode-switcher *'))
+          .filter(isVisible)
+          .slice(0, 4)
+          .map((b) => getCleanElementText(b) || b.tagName)
+          .join(', ');
+        reportStatus('⚠️ 未命中模型切换按钮', menuBtns ? `可见菜单按钮: [${menuBtns}]` : '页面未渲染模型切换器');
         return { model: finalModelLabel, thinkingLevel: targetTier, thinkingLocked: false };
       }
 
@@ -1918,39 +1949,45 @@
       'user-query',
     ].join(', ');
 
-    // 优先从回复底部的 Action Bar 容器内查找
-    const actionScope =
-      activeTurnNode.querySelector('message-actions, .message-actions, .response-footer') || activeTurnNode;
-    const candidateButtons = actionScope.querySelectorAll('button, [role="button"]');
+    const turnContainer = activeTurnNode.closest('model-response, .conversation-container') || activeTurnNode;
+    const scopes = [
+      activeTurnNode.querySelector('message-actions, .message-actions, .response-footer'),
+      turnContainer.querySelector('message-actions, .message-actions, .response-footer'),
+      activeTurnNode,
+      turnContainer,
+    ].filter((el, idx, arr) => Boolean(el) && arr.indexOf(el) === idx);
 
-    for (const btn of candidateButtons) {
-      // 1. 铁律：一旦按钮位于代码块或排除区域内部，直接跳过
-      if (btn.closest(EXCLUDE_ZONE_SELECTOR)) continue;
+    for (const actionScope of scopes) {
+      const candidateButtons = actionScope.querySelectorAll('button, [role="button"]');
+      for (const btn of candidateButtons) {
+        // 1. 铁律：一旦按钮位于代码块或排除区域内部，直接跳过
+        if (btn.closest(EXCLUDE_ZONE_SELECTOR)) continue;
 
-      // 2. 提取多维语义属性
-      const testId = (btn.getAttribute('data-test-id') || '').toLowerCase();
-      const ariaLabel = (btn.getAttribute('aria-label') || '').trim();
-      const tooltip = (btn.getAttribute('mattooltip') || btn.getAttribute('title') || '').trim();
-      const iconName = (
-        btn.querySelector('mat-icon, [data-mat-icon-name]')?.getAttribute('data-mat-icon-name') ||
-        btn.querySelector('mat-icon')?.textContent ||
-        ''
-      ).trim();
+        // 2. 提取多维语义属性（同时支持 fonticon / data-mat-icon-name / textContent）
+        const testId = (btn.getAttribute('data-test-id') || '').toLowerCase();
+        const ariaLabel = (btn.getAttribute('aria-label') || '').trim();
+        const tooltip = (btn.getAttribute('mattooltip') || btn.getAttribute('title') || '').trim();
+        const iconEl = btn.querySelector('mat-icon, [data-mat-icon-name], [fonticon]');
+        const iconName = (
+          iconEl?.getAttribute('data-mat-icon-name') ||
+          iconEl?.getAttribute('fonticon') ||
+          iconEl?.textContent ||
+          ''
+        ).trim().toLowerCase();
 
-      const combinedSemantics = `${testId} | ${ariaLabel} | ${tooltip}`;
+        const combinedSemantics = `${testId} | ${ariaLabel} | ${tooltip}`;
 
-      // 3. 排除带有“代码 / code / 链接 / link / share”字样的特定复制按钮
-      if (/code|代码|snippet|link|链接|share/i.test(combinedSemantics)) continue;
+        // 3. 排除带有“代码 / code / 链接 / link / share”字样的特定复制按钮
+        if (/code|代码|snippet|link|链接|share/i.test(combinedSemantics)) continue;
 
-      // 4. 命中条件：test-id 匹配，或语义标签匹配 Copy/复制，或 Material 图标为 content_copy
-      const isCopyTestId = testId === 'copy-button' || testId === 'action-copy-button';
-      const isCopyLabel =
-        /^(copy|copy response|复制|复制回答|复制内容)$/i.test(ariaLabel) ||
-        /^(copy|copy response|复制|复制回答|复制内容)$/i.test(tooltip);
-      const isCopyIcon = iconName === 'content_copy' && /copy|复制/i.test(combinedSemantics);
+        // 4. 命中条件：test-id 匹配，或语义标签包含 Copy/复制，或 Material 图标为 content_copy
+        const isCopyTestId = testId === 'copy-button' || testId === 'action-copy-button';
+        const isCopyLabel = /\bcopy\b|复制/i.test(ariaLabel) || /\bcopy\b|复制/i.test(tooltip);
+        const isCopyIcon = iconName === 'content_copy';
 
-      if (isCopyTestId || isCopyLabel || isCopyIcon) {
-        return btn;
+        if (isCopyTestId || isCopyLabel || isCopyIcon) {
+          return btn;
+        }
       }
     }
     return null;
@@ -2139,10 +2176,18 @@
 
       let lastTextLength = -1;
       let stableTicks = 0;
+      let quietNoCopyTicks = 0;
       const startTime = performance.now();
 
       while (performance.now() - startTime < maxWaitMs) {
         await sleep(pollIntervalMs);
+
+        // 0. 探测官方安全拦截或服务端崩溃卡片
+        const safetyEl = findSafetyBlockElement();
+        if (safetyEl) {
+          const errTxt = (safetyEl.textContent || '').replace(/\s+/g, ' ').trim();
+          throw new Error(`[SAFETY_OR_SERVER_ERROR] 页面提示异常: ${errTxt || '生成中断'}`);
+        }
 
         // 1. 局部探测 CoT (Thinking Process / 思考过程折叠块) —— 第三把遥测锁
         if (!telemetry.hasCoTBlock) {
@@ -2173,31 +2218,36 @@
 
         // 3. 完成态四重门禁校验 (Four-Gate Completion Assertion)
         // 门禁 A：全局输入框区域的 "Stop response / 停止生成" 按钮已消失
-        const stopBtn = document.querySelector(
-          'button[aria-label*="Stop"], button[aria-label*="停止"], [data-test-id="stop-button"], .stop-button'
-        );
-        const isGlobalStopGone = !stopBtn || stopBtn.offsetParent === null || stopBtn.disabled;
+        const stopCandidates = Array.from(
+          document.querySelectorAll('button[aria-label*="Stop"], button[aria-label*="停止"], [data-test-id="stop-button"], .stop-button')
+        ).filter((b) => !b.closest('.cdk-overlay-container') && isVisible(b) && !b.disabled);
+        const isGlobalStopGone = stopCandidates.length === 0;
 
         // 门禁 B：局部子树内无 aria-busy 或加载动画正在运行
         const isLocalBusy =
           activeTurnNode.getAttribute('aria-busy') === 'true' ||
           Boolean(activeTurnNode.querySelector('[aria-busy="true"], mat-progress-bar, .loading-indicator'));
 
-        // 门禁 C：局部子树底部的【回复级 Copy 按钮】已挂载并可见
+        // 门禁 C：局部或父级容器底部的【回复级 Copy 按钮】已挂载并可见
         const copyBtn = findResponseCopyButton(activeTurnNode);
         const isCopyButtonReady = Boolean(copyBtn && !copyBtn.disabled);
 
-        // 门禁 D：正文长度进入静默稳定期 (Quiescence)
-        if (currentLength > 0 && currentLength === lastTextLength && isGlobalStopGone && !isLocalBusy && isCopyButtonReady) {
-          stableTicks++;
+        // 门禁 D：正文长度进入静默稳定期 (Quiescence)；若未找到 Copy 按钮但 Stop 已消失且正文完全静默超 ~8s，同样容错收敛
+        if (currentLength > 0 && currentLength === lastTextLength && isGlobalStopGone && !isLocalBusy) {
+          if (isCopyButtonReady) {
+            stableTicks++;
+          } else {
+            quietNoCopyTicks++;
+          }
         } else {
           stableTicks = 0;
+          quietNoCopyTicks = 0;
         }
 
         lastTextLength = currentLength;
         telemetry.totalChars = currentLength;
 
-        if (stableTicks >= quiescenceTicksRequired) {
+        if (stableTicks >= quiescenceTicksRequired || quietNoCopyTicks >= 24) {
           // 判定是否存在服务端静默软降级：若要求 High 深度思考，但无 CoT 块且首包极快 (<1500ms)
           if (!telemetry.hasCoTBlock && telemetry.firstContentTokenAt && telemetry.firstContentTokenAt < 1500) {
             telemetry.suspectedSoftDowngrade = true;

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Neon Bridge v4.0.0 (Gemini 4 Neon Lock, Host Resolution & 5-Stage Overlay Tear-Down)",
-  "version": "4.0.0",
-  "description": "Neon Bridge v4.0.0: Targets Web Gemini Neon (with Neno compatibility), High-Thinking lock, 1:1 Project-to-Chat routing & Zero-Touch Clipboard",
+  "name": "Neon Bridge v4.0.1 (Gemini 4 Neon Lock, Switcher Wait & Watchdog Quiescence Guard)",
+  "version": "4.0.1",
+  "description": "Neon Bridge v4.0.1: Targets Web Gemini Neon (with Neno compatibility), resilient switcher wait, Copy fonticon support & Watchdog quiescence completion",
   "permissions": [
     "tabs",
     "scripting",

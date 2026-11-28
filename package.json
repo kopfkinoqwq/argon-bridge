@@ -1,6 +1,6 @@
 {
   "name": "neon-bridge",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Zero-bloat WebSocket bridge with 1:1 Project-to-Chat routing, Gemini 4 Neon & High-Thinking Lock, and Dual-Mode Fallback Policy Switch",
   "main": "ask_neon.js",
   "bin": {
