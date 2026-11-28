@@ -1,6 +1,6 @@
 /**
- * reverse_probe.js - Argon Reverse Tool-Calling Protocol (REVERSE_PROBE_V1)
- * Enables Gemini 4 Argon to autonomously probe local project code/AST/git diff
+ * reverse_probe.js - Neon Reverse Tool-Calling Protocol (REVERSE_PROBE_V1)
+ * Enables Gemini 4 Neon to autonomously probe local project code/AST/git diff
  * with strict security sandboxing, path traversal blocking, and secret redaction.
  */
 
@@ -13,9 +13,9 @@ const { execFileSync } = require('child_process');
 // ============================================================================
 // 常量与安全护栏配置
 // ============================================================================
-const MAX_PROBE_ROUNDS = 3;             // 单次提问允许 Argon 连续反向探测的最大轮次
+const MAX_PROBE_ROUNDS = 3;             // 单次提问允许 Neon 连续反向探测的最大轮次
 const MAX_LINES_PER_FILE = 300;         // 单次 READ_FILE 最大允许读取行数
-const MAX_TOTAL_PROBE_CHARS = 24000;    // 单轮回填给 Argon 的最大总字符数
+const MAX_TOTAL_PROBE_CHARS = 24000;    // 单轮回填给 Neon 的最大总字符数
 
 // 严禁云端读取的敏感文件黑名单正则
 const SECRET_FILE_DENYLIST = /(^|\/)(\.env(\..+)?|.*\.pem|.*\.key|id_rsa.*|\.git\/config|\.npmrc|\.pypirc)$/i;
@@ -24,16 +24,16 @@ const SECRET_FILE_DENYLIST = /(^|\/)(\.env(\..+)?|.*\.pem|.*\.key|id_rsa.*|\.git
 const SECRET_CONTENT_REDACTOR = /(AIza[0-9A-Za-z-_]{35}|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36}|xox[baprs]-[0-9a-zA-Z-]{10,})/g;
 
 /**
- * 1. 从 Argon 返回的 Markdown 中无损解析反向探测指令
- * 同时支持 ```argon-probe 围栏提取与 DOM Fallback 哨兵字段提取
+ * 1. 从 Neon 返回的 Markdown 中无损解析反向探测指令
+ * 同时支持 ```neon-probe 围栏（及旧会话遗留 ```argon-probe）与 DOM Fallback 哨兵字段提取
  */
 function parseReverseProbeDirective(markdownText) {
   if (!markdownText || !markdownText.includes('REVERSE_PROBE_V1')) {
     return null;
   }
 
-  // 优先匹配标准 ```argon-probe ... ``` 或 ```json ... ``` 代码块
-  const fencedRegex = /```(?:argon-probe|json)?\s*([\s\S]*?"__argon_protocol__"\s*:\s*"REVERSE_PROBE_V1"[\s\S]*?)```/i;
+  // 优先匹配标准 ```neon-probe ... ``` / ```json ... ``` 代码块（兼容旧会话 argon-probe）
+  const fencedRegex = /```(?:neon-probe|argon-probe|json)?\s*([\s\S]*?"__(?:neon|argon)_protocol__"\s*:\s*"REVERSE_PROBE_V1"[\s\S]*?)```/i;
   const match = markdownText.match(fencedRegex);
 
   let jsonCandidate = match ? match[1].trim() : null;
@@ -61,11 +61,12 @@ function parseReverseProbeDirective(markdownText) {
 
   try {
     const parsed = JSON.parse(jsonCandidate);
-    if (parsed.__argon_protocol__ === 'REVERSE_PROBE_V1' && Array.isArray(parsed.probes) && parsed.probes.length > 0) {
+    const proto = parsed.__neon_protocol__ || parsed.__argon_protocol__;
+    if (proto === 'REVERSE_PROBE_V1' && Array.isArray(parsed.probes) && parsed.probes.length > 0) {
       return parsed;
     }
   } catch (err) {
-    process.stderr.write(`\x1b[33m[Argon-Probe Warn]\x1b[0m 检测到反向探测哨兵但 JSON 解析失败: ${err.message}\n`);
+    process.stderr.write(`\x1b[33m[Neon-Probe Warn]\x1b[0m 检测到反向探测哨兵但 JSON 解析失败: ${err.message}\n`);
   }
   return null;
 }
@@ -217,11 +218,11 @@ function buildProbeResponsePrompt(projectRoot, directive, currentRound) {
 
   const circuitBreakerNotice =
     currentRound >= MAX_PROBE_ROUNDS
-      ? `\n\n⚠️ **【系统级熔断提示：当前已达到单次任务最大反向探测轮次 (${currentRound}/${MAX_PROBE_ROUNDS})。请立即基于以上探测结果给出最终架构设计与裁决方案，切勿再次输出 \`argon-probe\` 指令！】**`
+      ? `\n\n⚠️ **【系统级熔断提示：当前已达到单次任务最大反向探测轮次 (${currentRound}/${MAX_PROBE_ROUNDS})。请立即基于以上探测结果给出最终架构设计与裁决方案，切勿再次输出 \`neon-probe\` 指令！】**`
       : `\n\n（当前探测轮次：${currentRound}/${MAX_PROBE_ROUNDS}。若信息已充足请直接输出最终架构方案；若仍需追踪深层调用链，可继续发起探测。）`;
 
   return [
-    `【系统自动回填：ARGON_REVERSE_PROBE_RESULT (Round ${currentRound}/${MAX_PROBE_ROUNDS})】`,
+    `【系统自动回填：NEON_REVERSE_PROBE_RESULT (Round ${currentRound}/${MAX_PROBE_ROUNDS})】`,
     `以下是本地守护进程针对你的探测请求（原因：${directive.reason || '上下文补齐'}）采集到的真实本地仓库快照：`,
     '',
     combinedPayload,

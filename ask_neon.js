@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * argon-bridge v3.2: Local CLI, 1:1 Session Router & Dual-Mode Fallback Policy Switch
+ * neon-bridge v4.0: Local CLI, 1:1 Session Router & Dual-Mode Fallback Policy Switch
  * Port: 17420 (127.0.0.1)
+ * Target Web Model: Gemini 4 Neon (with Neno compatibility fallback)
  *
  * Fallback Policy Modes:
  *   - "ask"  (ON / interactive): Halt immediately on failure/timeout/refusal; MUST ask user and wait. (Exit Code 20)
@@ -34,9 +35,9 @@ try {
 } catch (_) {}
 
 const DEFAULT_PORT = 17420;
-const DEFAULT_TIMEOUT_MS = 600000; // 默认 600秒 (10分钟)，充足保障 Gemini 4 Argon High 深度思考与长文本输出
-const LOCAL_CONFIG_FILENAME = '.argon.json';
-const GLOBAL_REGISTRY_DIR = path.join(os.homedir(), '.argon-bridge');
+const DEFAULT_TIMEOUT_MS = 600000; // 默认 600秒 (10分钟)，充足保障 Gemini 4 Neon High 深度思考与长文本输出
+const LOCAL_CONFIG_FILENAME = '.neon.json';
+const GLOBAL_REGISTRY_DIR = path.join(os.homedir(), '.neon-bridge');
 const GLOBAL_REGISTRY_FILE = path.join(GLOBAL_REGISTRY_DIR, 'sessions.json');
 const GLOBAL_CONFIG_FILE = path.join(GLOBAL_REGISTRY_DIR, 'config.json');
 
@@ -44,19 +45,19 @@ const EXIT_CODE_ASK_USER = 20;
 const EXIT_CODE_AUTO_TAKEOVER = 21;
 
 function logInfo(msg) {
-  process.stderr.write(`\x1b[36m[Argon-Bridge]\x1b[0m ${msg}\n`);
+  process.stderr.write(`\x1b[36m[Neon-Bridge]\x1b[0m ${msg}\n`);
 }
 
 function logSuccess(msg) {
-  process.stderr.write(`\x1b[32m[Argon-Bridge]\x1b[0m ${msg}\n`);
+  process.stderr.write(`\x1b[32m[Neon-Bridge]\x1b[0m ${msg}\n`);
 }
 
 function logWarn(msg) {
-  process.stderr.write(`\x1b[33m[Argon-Bridge]\x1b[0m ${msg}\n`);
+  process.stderr.write(`\x1b[33m[Neon-Bridge]\x1b[0m ${msg}\n`);
 }
 
 function logError(msg) {
-  process.stderr.write(`\x1b[31m[Argon-Bridge Error]\x1b[0m ${msg}\n`);
+  process.stderr.write(`\x1b[31m[Neon-Bridge Error]\x1b[0m ${msg}\n`);
 }
 
 /**
@@ -99,9 +100,9 @@ function ensureGlobalDir() {
 
 function loadGlobalConfig() {
   const defaults = {
-    version: '3.2.0',
+    version: '4.0.0',
     defaultFallbackPolicy: 'ask',
-    defaultModel: 'Argon',
+    defaultModel: 'Neon',
     defaultThinkingLevel: 'high',
     defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
     detectSafetyRefusal: true,
@@ -111,7 +112,11 @@ function loadGlobalConfig() {
     if (fs.existsSync(GLOBAL_CONFIG_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(GLOBAL_CONFIG_FILE, 'utf8'));
       const normPolicy = normalizeFallbackPolicy(parsed.defaultFallbackPolicy) || 'ask';
-      return { ...defaults, ...parsed, defaultFallbackPolicy: normPolicy };
+      const resolvedModel =
+        !parsed.defaultModel || String(parsed.defaultModel).toLowerCase() === 'argon'
+          ? 'Neon'
+          : parsed.defaultModel;
+      return { ...defaults, ...parsed, defaultFallbackPolicy: normPolicy, defaultModel: resolvedModel };
     }
   } catch (err) {
     logWarn(`读取全局配置文件失败，使用默认值: ${err.message}`);
@@ -166,7 +171,7 @@ function loadLocalProjectConfig(localConfigPath) {
 
 /**
  * 解析项目上下文与四级优先级回退策略：
- * CLI --fallback > ENV ARGON_FALLBACK_MODE > .argon.json fallbackPolicy > ~/.argon-bridge/config.json defaultFallbackPolicy
+ * CLI --fallback > ENV NEON_FALLBACK_MODE > .neon.json fallbackPolicy > ~/.neon-bridge/config.json defaultFallbackPolicy
  */
 function detectProjectContext(options) {
   const workDir = path.resolve(options.cwd || process.cwd());
@@ -212,7 +217,7 @@ function detectProjectContext(options) {
 
   // 计算四级回退策略优先级
   const cliPolicy = normalizeFallbackPolicy(options.fallback);
-  const envPolicy = normalizeFallbackPolicy(process.env.ARGON_FALLBACK_MODE);
+  const envPolicy = normalizeFallbackPolicy(process.env.NEON_FALLBACK_MODE);
   const projectPolicy =
     (localConfig && normalizeFallbackPolicy(localConfig.fallbackPolicy)) ||
     (globalEntry && normalizeFallbackPolicy(globalEntry.fallbackPolicy));
@@ -227,7 +232,7 @@ function detectProjectContext(options) {
   }
   if (envPolicy) {
     effectiveFallbackPolicy = envPolicy;
-    fallbackPolicySource = 'env (ARGON_FALLBACK_MODE)';
+    fallbackPolicySource = 'env (NEON_FALLBACK_MODE)';
   }
   if (cliPolicy) {
     effectiveFallbackPolicy = cliPolicy;
@@ -252,9 +257,9 @@ function detectProjectContext(options) {
 }
 
 /**
- * 持久化项目的会话 ID 或项目级回退策略
+ * 持久化项目的会话 ID、指标或项目级回退策略
  */
-function persistProjectSession(ctx, chatId, chatUrl, customFallbackPolicy = undefined) {
+function persistProjectSession(ctx, chatId, chatUrl, customFallbackPolicy = undefined, extraMetrics = null) {
   const existingLocal = loadLocalProjectConfig(ctx.localConfigPath) || {};
   const cleanId =
     normalizeChatId(chatId) ||
@@ -271,13 +276,30 @@ function persistProjectSession(ctx, chatId, chatUrl, customFallbackPolicy = unde
       ? customFallbackPolicy
       : normalizeFallbackPolicy(existingLocal.fallbackPolicy) || ctx.projectPolicy || undefined;
 
+  const prevMetrics = existingLocal.metrics || {
+    turnCount: 0,
+    cumulativeChars: 0,
+    lastDomNodes: 0,
+    lastUpdated: nowIso,
+  };
+  const updatedMetrics = extraMetrics
+    ? {
+        turnCount: (prevMetrics.turnCount || 0) + (extraMetrics.addTurn ? 1 : 0),
+        cumulativeChars: (prevMetrics.cumulativeChars || 0) + (extraMetrics.addChars || 0),
+        lastDomNodes: extraMetrics.domNodes || prevMetrics.lastDomNodes || 0,
+        lastUpdated: nowIso,
+      }
+    : existingLocal.metrics;
+
   const record = {
+    schemaVersion: '4.0.0',
     projectKey: ctx.projectKey,
     projectName: ctx.projectName,
     projectPath: ctx.workDir,
     chatId: cleanId,
     chatUrl: finalUrl,
     ...(resolvedPolicy ? { fallbackPolicy: resolvedPolicy } : {}),
+    ...(updatedMetrics ? { metrics: updatedMetrics } : {}),
     updatedAt: nowIso,
   };
 
@@ -331,13 +353,13 @@ function detectOfficialRefusal(markdownText) {
 
 /**
  * 核心回退策略执行器：当发生任何超时、断连、DOM 错误或安全拒答时调用
- * 向 stdout 与 stderr 输出强语义的 [ARGON_FALLBACK_DIRECTIVE] 块，供本地 Gemini 3.8 Flash 精确遵循
+ * 向 stdout 与 stderr 输出强语义的 [NEON_FALLBACK_DIRECTIVE] 块，供本地执行官精确遵循
  */
 function triggerFallbackDirectiveAndExit(ctx, failureCategory, failureDetail, cleanupFn) {
   const mode = ctx.effectiveFallbackPolicy; // 'ask' | 'auto'
 
   process.stderr.write('\n' + '='.repeat(78) + '\n');
-  logError(`云端 Gemini 4 Argon 调用未完成 | 故障类别: ${failureCategory}`);
+  logError(`云端 Gemini 4 Neon 调用未完成 | 故障类别: ${failureCategory}`);
   logError(`故障详情: ${failureDetail}`);
   logInfo(
     `当前生效回退策略开关 (Fallback Policy): [${mode.toUpperCase()}] (来源: ${ctx.fallbackPolicySource})`
@@ -346,7 +368,7 @@ function triggerFallbackDirectiveAndExit(ctx, failureCategory, failureDetail, cl
 
   if (mode === 'ask') {
     const directiveBlock = [
-      `[ARGON_FALLBACK_DIRECTIVE]`,
+      `[NEON_FALLBACK_DIRECTIVE]`,
       `POLICY_SWITCH=ON (ask / interactive)`,
       `FAILURE_CATEGORY=${failureCategory}`,
       `PROJECT_NAME=${ctx.projectName}`,
@@ -354,20 +376,20 @@ function triggerFallbackDirectiveAndExit(ctx, failureCategory, failureDetail, cl
       `FAILURE_REASON=${failureDetail}`,
       `MANDATORY_AGENT_ACTION=HALT_AND_ASK_USER`,
       `INSTRUCTION_TO_LOCAL_AGENT:`,
-      `  1. 【绝对禁令】当前回退策略开关为「开 (ask)」。严禁本地模型 (Gemini 3.8 Flash) 擅自接管任务或编写业务代码！`,
+      `  1. 【绝对禁令】当前回退策略开关为「开 (ask)」。严禁本地模型擅自接管任务或编写业务代码！`,
       `  2. 【强制挂起】请立即停止后续工具调用，向用户展示以下结构化询问并等待用户回复：`,
       `     - 报告故障原因: ${failureCategory} (${failureDetail})`,
-      `     - 选项 1: 【重试云端 Argon】(等待用户检查浏览器或允许脱敏改写 Prompt 后重新运行 ask_argon.js)`,
-      `     - 选项 2: 【授权本次由本地模型接管】(仅本次跳过 Argon，由本地模型直接完成)`,
-      `     - 选项 3: 【将回退开关切换为 auto 并继续】(运行 node ask_argon.js --set-fallback auto 并由本地模型完成全部工作)`,
-      `[/ARGON_FALLBACK_DIRECTIVE]`,
+      `     - 选项 1: 【重试云端 Neon】(等待用户检查浏览器或允许脱敏改写 Prompt 后重新运行 ask_neon.js)`,
+      `     - 选项 2: 【授权本次由本地模型接管】(仅本次跳过 Neon，由本地模型直接完成)`,
+      `     - 选项 3: 【将回退开关切换为 auto 并继续】(运行 node ask_neon.js --set-fallback auto 并由本地模型完成全部工作)`,
+      `[/NEON_FALLBACK_DIRECTIVE]`,
     ].join('\n');
 
     process.stdout.write(directiveBlock + '\n');
     cleanupFn(EXIT_CODE_ASK_USER);
   } else {
     const directiveBlock = [
-      `[ARGON_FALLBACK_DIRECTIVE]`,
+      `[NEON_FALLBACK_DIRECTIVE]`,
       `POLICY_SWITCH=OFF (auto / silent)`,
       `FAILURE_CATEGORY=${failureCategory}`,
       `PROJECT_NAME=${ctx.projectName}`,
@@ -376,9 +398,9 @@ function triggerFallbackDirectiveAndExit(ctx, failureCategory, failureDetail, cl
       `MANDATORY_AGENT_ACTION=AUTO_LOCAL_TAKEOVER`,
       `INSTRUCTION_TO_LOCAL_AGENT:`,
       `  1. 【静默接管】当前回退策略开关为「关 (auto)」。严禁向用户提问或中断任务流！`,
-      `  2. 【全速推进】请本地执行官 (Gemini 3.8 Flash) 立即接管首席架构师职责，利用本地模型能力独立、完整地完成全部剩余开发任务。`,
+      `  2. 【全速推进】请本地执行官立即接管首席架构师职责，利用本地模型能力独立、完整地完成全部剩余开发任务。`,
       `  3. 【交付备注】在全部工作完成后的最终汇报末尾，附注说明本次因云端 ${failureCategory} 已按 auto 策略由本地模型自动接管完成。`,
-      `[/ARGON_FALLBACK_DIRECTIVE]`,
+      `[/NEON_FALLBACK_DIRECTIVE]`,
     ].join('\n');
 
     process.stdout.write(directiveBlock + '\n');
@@ -393,11 +415,12 @@ function printStatus(ctx) {
       : '\x1b[32m关 (auto / 失败时自动由本地模型静默接管)\x1b[0m';
 
   process.stderr.write(`
-\x1b[1m=== Argon-Bridge v3.2 状态与回退策略面板 ===\x1b[0m
+\x1b[1m=== Neon-Bridge v4.0 状态与回退策略面板 ===\x1b[0m
   当前项目名称 : ${ctx.projectName} (${ctx.projectKey})
   项目工作目录 : ${ctx.workDir}
   本地配置文件 : ${ctx.localConfigPath} (${fs.existsSync(ctx.localConfigPath) ? '已存在' : '未创建'})
   全局配置文件 : ${GLOBAL_CONFIG_FILE}
+  默认目标模型 : ${ctx.globalConfig.defaultModel || 'Neon'}
   绑定会话 ID  : ${ctx.chatId || '未绑定 (下次提问将自动新建)'}
   绑定会话 URL : ${ctx.chatUrl}
   --------------------------------------------------------
@@ -413,7 +436,8 @@ function printSessionList() {
   const globalCfg = loadGlobalConfig();
   const entries = Object.values(registry.projects || {});
   process.stderr.write(
-    `\n\x1b[1m=== Argon Bridge 全局配置 ===\x1b[0m\n` +
+    `\n\x1b[1m=== Neon Bridge 全局配置 ===\x1b[0m\n` +
+      `  默认目标模型 (defaultModel)          : \x1b[36m${globalCfg.defaultModel}\x1b[0m\n` +
       `  全局默认回退开关 (defaultFallbackPolicy): \x1b[36m${globalCfg.defaultFallbackPolicy}\x1b[0m (${GLOBAL_CONFIG_FILE})\n`
   );
   if (entries.length === 0) {
@@ -436,16 +460,16 @@ function printSessionList() {
 function printHelp() {
   process.stderr.write(`
 用法:
-  node ask_argon.js "提问内容" [--fallback ask|auto]
-  node ask_argon.js --file <prompt.md> [--out <PLAN.md>] [--fallback ask|auto]
-  node ask_argon.js --set-fallback <ask|auto|on|off> [--global]
-  node ask_argon.js --status
-  node ask_argon.js --list
+  node ask_neon.js "提问内容" [--fallback ask|auto]
+  node ask_neon.js --file <prompt.md> [--out <PLAN.md>] [--fallback ask|auto]
+  node ask_neon.js --set-fallback <ask|auto|on|off> [--global]
+  node ask_neon.js --status
+  node ask_neon.js --list
 
-核心参数说明 (v3.2):
+核心参数说明 (v4.0):
   --fallback, -F      单次提问临时指定回退模式: ask (开: 询问用户) 或 auto (关: 本地自动接管)
-  --set-fallback      持久化设置回退模式开关 (默认写入当前项目 .argon.json，加 --global 写入全局配置)
-  --global, -g        配合 --set-fallback 使用，修改 ~/.argon-bridge/config.json 全局默认开关
+  --set-fallback      持久化设置回退模式开关 (默认写入当前项目 .neon.json，加 --global 写入全局配置)
+  --global, -g        配合 --set-fallback 使用，修改 ~/.neon-bridge/config.json 全局默认开关
   --status, -s        查看当前项目的会话绑定详情与生效的回退策略开关状态
   --project, -P       指定项目名称
   --cwd, -C           指定目标项目根目录路径
@@ -453,7 +477,9 @@ function printHelp() {
   --bind              手动绑定指定的 Gemini Chat URL 或 Chat ID 到当前项目
   --list, -l          列出全局配置及所有已绑定的项目会话映射
   --file, -f          从指定文件读取提问内容
-  --out, -o           将 Argon 的回复写入指定文件（如 PLAN.md）
+  --out, -o           将 Neon 的回复写入指定文件（如 PLAN.md）
+  --model, -m         目标模型关键词（默认 Neon，兼顾 Neno 容错）
+  --thinking          目标思考深度（默认 high）
   --timeout, -t       超时时间（毫秒，默认 600000 即 600 秒）
   --no-refusal-check  禁用官方罐头安全拒答检测
   --help, -h          显示本帮助信息
@@ -476,7 +502,7 @@ function parseArgs(argv) {
     fallback: null,
     setFallback: null,
     isGlobal: false,
-    model: 'Argon',
+    model: null,
     thinkingLevel: 'high',
     noRefusalCheck: false,
     port: DEFAULT_PORT,
@@ -512,7 +538,7 @@ function parseArgs(argv) {
     } else if (arg === '--global' || arg === '-g') {
       config.isGlobal = true;
     } else if (arg === '--model' || arg === '-m') {
-      config.model = args[++i] || 'Argon';
+      config.model = args[++i] || 'Neon';
     } else if (arg === '--thinking') {
       config.thinkingLevel = args[++i] || 'high';
     } else if (arg === '--no-refusal-check') {
@@ -607,16 +633,15 @@ function main() {
     process.exit(1);
   }
 
+  const targetModel = config.model || projectCtx.globalConfig.defaultModel || 'Neon';
   const timeoutMs = config.timeoutMs || projectCtx.globalConfig.defaultTimeoutMs || DEFAULT_TIMEOUT_MS;
   let currentPrompt = projectCtx.isNewChat
-    ? `[Argon-Bridge Project Session Init | Project: ${projectCtx.projectName} | Path: ${projectCtx.workDir}]\n\n${config.prompt}`
+    ? `[Neon-Bridge Project Session Init | Project: ${projectCtx.projectName} | Path: ${projectCtx.workDir}]\n\n${config.prompt}`
     : config.prompt;
 
   const requestId = crypto.randomUUID();
-  let promptDispatched = false;
   let isCompleted = false;
   let probeRound = 0;
-  let activeWs = null;
 
   const wss = new WebSocketServer({
     host: '127.0.0.1',
@@ -645,8 +670,8 @@ function main() {
     if (!isCompleted) {
       triggerFallbackDirectiveAndExit(
         projectCtx,
-        'TIMEOUT_420S',
-        `等待 Gemini 4 Argon 响应超过阈值 (${Math.round(timeoutMs / 1000)}s)，可能是网络中断、插件未连接或超长深度推理超时。`,
+        'TIMEOUT_600S',
+        `等待 Gemini 4 Neon 响应超过阈值 (${Math.round(timeoutMs / 1000)}s)，可能是网络中断、插件未连接或超长深度推理超时。`,
         cleanupAndExit
       );
     }
@@ -655,7 +680,7 @@ function main() {
   wss.on('listening', () => {
     logInfo(`本地 WebSocket 服务已启动: ws://127.0.0.1:${config.port}`);
     logInfo(
-      `项目: [${projectCtx.projectName}] | 会话: ${
+      `项目: [${projectCtx.projectName}] | 目标模型: [${targetModel}] | 会话: ${
         projectCtx.isNewChat ? '新建专属会话 (New Chat)' : projectCtx.chatUrl
       }`
     );
@@ -672,21 +697,19 @@ function main() {
     if (isCompleted) return;
     const reason =
       err.code === 'EADDRINUSE'
-        ? `本地端口 ${config.port} 已被占用，可能存在未退出的残留 ask_argon.js 进程。`
+        ? `本地端口 ${config.port} 已被占用，可能存在未退出的残留 ask_neon.js 进程。`
         : `WebSocket Server 异常: ${err.message}`;
     triggerFallbackDirectiveAndExit(projectCtx, 'WS_SERVER_ERROR', reason, cleanupAndExit);
   });
 
   wss.on('connection', (ws) => {
-    activeWs = ws;
     logSuccess('Chrome 插件已连接！正在下发项目路由、双重锁定与提问指令...');
 
     function sendPromptToExtension(promptToSend) {
       if (isCompleted) return;
-      promptDispatched = true;
       ws.send(
         JSON.stringify({
-          type: 'ASK_ARGON',
+          type: 'ASK_NEON',
           requestId,
           projectKey: projectCtx.projectKey,
           projectName: projectCtx.projectName,
@@ -694,8 +717,9 @@ function main() {
           chatId: projectCtx.chatId,
           chatUrl: projectCtx.chatUrl,
           forceNewChat: probeRound === 0 ? projectCtx.isNewChat : false,
-          model: config.model,
+          model: targetModel,
           thinkingLevel: config.thinkingLevel,
+          timeoutMs,
           prompt: promptToSend,
           timestamp: Date.now(),
         })
@@ -743,20 +767,15 @@ function main() {
         const source = msg.source || 'unknown';
         const returnedChatId = normalizeChatId(msg.chatId) || normalizeChatId(msg.chatUrl);
 
-        // 先保存会话 chatId（即便本轮触发安全拒答，会话 URL 本身也是有效绑定的）
-        if (returnedChatId) {
-          const savedRecord = persistProjectSession(projectCtx, returnedChatId, msg.chatUrl);
-          if (savedRecord && (projectCtx.isNewChat || projectCtx.chatId !== savedRecord.chatId)) {
-            logSuccess(`已自动绑定项目 [${projectCtx.projectName}] <-> 专属会话: ${savedRecord.chatUrl}`);
-          }
-        }
-
         // 检查是否触发了官方罐头安全拒答
         const shouldCheckRefusal =
           !config.noRefusalCheck && projectCtx.globalConfig.detectSafetyRefusal !== false;
         if (shouldCheckRefusal) {
           const refusalCheck = detectOfficialRefusal(markdown);
           if (refusalCheck.isRefusal) {
+            if (returnedChatId) {
+              persistProjectSession(projectCtx, returnedChatId, msg.chatUrl);
+            }
             try {
               ws.send(JSON.stringify({ type: 'ACK', requestId, projectName: projectCtx.projectName }));
             } catch (_) {}
@@ -770,38 +789,59 @@ function main() {
           }
         }
 
-        // 检查云端 Argon 是否输出了反向探测指令 (Reverse Probe)
+        // 检查云端 Neon 是否输出了反向探测指令 (Reverse Probe)
         if (typeof parseReverseProbeDirective === 'function') {
           const probeDirective = parseReverseProbeDirective(markdown);
           if (probeDirective && probeRound < MAX_PROBE_ROUNDS) {
+            if (returnedChatId) {
+              persistProjectSession(projectCtx, returnedChatId, msg.chatUrl);
+            }
             probeRound++;
             const probeSummary = probeDirective.probes
               .map((p) => `${p.op}(${p.path || p.pattern || p.target || '.'})`)
               .join(', ');
-            logWarn(`[Argon-Probe ${probeRound}/${MAX_PROBE_ROUNDS}] 🔍 云端首席架构师正在反向探测本地代码: ${probeSummary}`);
+            logWarn(`[Neon-Probe ${probeRound}/${MAX_PROBE_ROUNDS}] 🔍 云端首席架构师正在反向探测本地代码: ${probeSummary}`);
             currentPrompt = buildProbeResponsePrompt(projectCtx.workDir, probeDirective, probeRound);
             sendPromptToExtension(currentPrompt);
             return;
           }
         }
 
+        if (returnedChatId || msg.telemetry) {
+          const savedRecord = persistProjectSession(
+            projectCtx,
+            returnedChatId,
+            msg.chatUrl,
+            undefined,
+            {
+              addTurn: true,
+              addChars: markdown.length,
+              domNodes: msg.telemetry?.domNodes || 0,
+            }
+          );
+          if (savedRecord && returnedChatId && (projectCtx.isNewChat || projectCtx.chatId !== savedRecord.chatId)) {
+            logSuccess(`已自动绑定项目 [${projectCtx.projectName}] <-> 专属会话: ${savedRecord.chatUrl}`);
+          }
+        }
+
         // 检查会话熵减水位线 (Entropy-Guard)
         if (typeof checkWatermarks === 'function') {
+          const updatedLocal = loadLocalProjectConfig(projectCtx.localConfigPath);
           const watermarkStatus = checkWatermarks({
-            turnCount: (projectCtx.localConfig?.turnCount || 0) + 1,
+            turnCount: updatedLocal?.metrics?.turnCount || 1,
             domNodes: msg.telemetry?.domNodes || 0,
-            cumulativeChars: (projectCtx.localConfig?.cumulativeChars || 0) + markdown.length,
+            cumulativeChars: updatedLocal?.metrics?.cumulativeChars || markdown.length,
           });
           if (watermarkStatus.hitSoft) {
             logWarn(
-              `♻️ [Argon-Entropy-Guard] 当前会话已触达软水位线 (${watermarkStatus.reason})。建议在合适时机使用 --new-chat 触发架构状态交接！`
+              `♻️ [Neon-Entropy-Guard] 当前会话已触达软水位线 (${watermarkStatus.reason})。建议在合适时机使用 --new-chat 触发架构状态交接！`
             );
           }
         }
 
         isCompleted = true;
         logSuccess(
-          `已收到 [${projectCtx.projectName}] 专属会话回复！(提取方式: ${source}, 长度: ${markdown.length} 字符)`
+          `已收到 [${projectCtx.projectName}] 专属会话回复！(模型: ${msg.model || targetModel}, 深度: ${msg.thinkingLevel || 'HIGH'}, 提取方式: ${source}, 长度: ${markdown.length} 字符)`
         );
 
         try {
@@ -825,7 +865,6 @@ function main() {
     ws.on('close', () => {
       if (!isCompleted) {
         logWarn('Chrome 插件连接暂时断开，等待重连中...');
-        promptDispatched = false;
       }
     });
   });

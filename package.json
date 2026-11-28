@@ -1,19 +1,19 @@
 {
-  "name": "argon-bridge",
-  "version": "3.2.0",
-  "description": "Zero-bloat WebSocket bridge with 1:1 Project-to-Chat routing, High Thinking Lock, and Dual-Mode Fallback Policy Switch",
-  "main": "ask_argon.js",
+  "name": "neon-bridge",
+  "version": "4.0.0",
+  "description": "Zero-bloat WebSocket bridge with 1:1 Project-to-Chat routing, Gemini 4 Neon & High-Thinking Lock, and Dual-Mode Fallback Policy Switch",
+  "main": "ask_neon.js",
   "bin": {
-    "ask-argon": "./ask_argon.js",
-    "ask_argon": "./ask_argon.js"
+    "ask-neon": "./ask_neon.js",
+    "ask_neon": "./ask_neon.js"
   },
   "scripts": {
-    "ask": "node ask_argon.js",
-    "status": "node ask_argon.js --status",
-    "sessions": "node ask_argon.js --list",
-    "fallback:ask": "node ask_argon.js --set-fallback ask",
-    "fallback:auto": "node ask_argon.js --set-fallback auto",
-    "test:ping": "node ask_argon.js \"请确认收到请求，并简短回复：Argon Bridge v3.2 链路与回退策略守卫运行正常。\""
+    "ask": "node ask_neon.js",
+    "status": "node ask_neon.js --status",
+    "sessions": "node ask_neon.js --list",
+    "fallback:ask": "node ask_neon.js --set-fallback ask",
+    "fallback:auto": "node ask_neon.js --set-fallback auto",
+    "test:ping": "node ask_neon.js \"请确认收到请求，并简短回复：Neon Bridge v4.0 链路与回退策略守卫运行正常。\""
   },
   "dependencies": {
     "ws": "^8.18.0"

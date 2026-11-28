@@ -59,12 +59,12 @@ function buildDistillationPrompt(projectName) {
     '请作为云端首席架构师，停止一切常规业务回答，立即将本会话自启动以来的全部核心记忆浓缩为一份高密度的《Architecture State Seed (v1)》。',
     '请严格按照以下 Markdown 模板输出（切勿遗漏代码块闭合，切勿发起反向探测）：',
     '',
-    '# [ARGON-ARCHITECT-SEED]',
+    '# [NEON-ARCHITECT-SEED]',
     '```json',
     '{',
-    '  "__argon_seed_version__": "1.0",',
+    '  "__neon_seed_version__": "1.0",',
     `  "project_name": "${projectName}",`,
-    '  "current_version": "v3.0.0",',
+    '  "current_version": "v4.0.0",',
     `  "handover_timestamp": "${new Date().toISOString()}",`,
     '  "active_phase": "Production Phase 2 & 3"',
     '}',
@@ -74,7 +74,7 @@ function buildDistillationPrompt(projectName) {
     '- 简明列出当前已落盘生效的核心模块、文件职责、端口约定与通信链路（不超过 15 行）。',
     '',
     '### 2. 不可违背的架构铁律 (Immutable Architectural Invariants)',
-    '- 列出所有已达成共识的设计约束（如：Single-Action 防重放、MAIN World 剪贴板零触劫持、O(1) 尾游标锁定、单文件 Daemon 端口复用等）。',
+    '- 列出所有已达成共识的设计约束（如：Single-Action 防重放、MAIN World 剪贴板零触劫持、O(1) 尾游标锁定、5 级 Overlay 清退等）。',
     '',
     '### 3. 已否决的历史废案与避坑指南 (Rejected Alternatives & Post-Mortems)',
     '- 【极重要】列出本会话中曾讨论或尝试过但已被证明不可行的方案及原因（防止新会话中的你重新提出这些错误方案）。',
@@ -94,16 +94,16 @@ function buildDistillationPrompt(projectName) {
  */
 function buildBootstrapPrompt({ generation = 1, parentSessionId = '', seedContent = '' }) {
   return [
-    `【系统级协议：ARGON_BRIDGE_SESSION_BOOTSTRAP (Generation ${generation})】`,
-    '你是本项目的【云端首席架构师 (Gemini 4 Argon)】，正在与【本地执行官 (Gemini 3.8 Flash)】通过 `argon-bridge` 双脑协同总线协作。',
+    `【系统级协议：NEON_BRIDGE_SESSION_BOOTSTRAP (Generation ${generation})】`,
+    '你是本项目的【云端首席架构师 (Gemini 4 Neon)】，正在与【本地执行官 (Google Antigravity)】通过 `neon-bridge` 双脑协同总线协作。',
     parentSessionId ? `由于上一代会话 (${parentSessionId}) 达到上下文容量水位，现已完成无损滚动压缩。` : '',
     '',
     '### 一、你的反向探测权限声明 (Reverse Tool-Calling Capability)',
     '当你在后续对话中需要查看本地真实代码、搜索符号或检查 Git 改动才能做出精准架构裁决时，切勿盲目猜测！',
-    '你只需在回复中输出专属指令块，本地守护进程会自动抓取文件内容并在下一轮回填给你：',
-    '```argon-probe',
+    '你只需在回复中输出专属指令块，本地桥接进程会自动抓取文件内容并在下一轮回填给你：',
+    '```neon-probe',
     '{',
-    '  "__argon_protocol__": "REVERSE_PROBE_V1",',
+    '  "__neon_protocol__": "REVERSE_PROBE_V1",',
     '  "reason": "简述需要探测的原因",',
     '  "probes": [',
     '    { "op": "READ_FILE", "path": "相对路径", "startLine": 1, "endLine": 150 },',
@@ -123,10 +123,10 @@ function buildBootstrapPrompt({ generation = 1, parentSessionId = '', seedConten
 }
 
 /**
- * 将蒸馏出的 Seed 实体持久化到项目根目录下的 .argon/seeds/
+ * 将蒸馏出的 Seed 实体持久化到项目根目录下的 .neon/seeds/
  */
 function saveSeedSnapshot(projectRoot, generation, seedContent) {
-  const seedsDir = path.join(projectRoot, '.argon', 'seeds');
+  const seedsDir = path.join(projectRoot, '.neon', 'seeds');
   if (!fs.existsSync(seedsDir)) {
     fs.mkdirSync(seedsDir, { recursive: true });
   }

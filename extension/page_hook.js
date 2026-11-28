@@ -1,15 +1,15 @@
 /**
- * Argon Bridge - page_hook.js (MAIN World)
+ * Neon Bridge - page_hook.js (MAIN World)
  * Injected at document_start in the MAIN world to intercept Clipboard API calls
  * completely bypassing CSP, without touching host OS clipboard or requiring window focus.
  */
 (() => {
   'use strict';
-  if (window.__ARGON_CLIPBOARD_HOOK_INSTALLED__) return;
-  window.__ARGON_CLIPBOARD_HOOK_INSTALLED__ = true;
+  if (window.__NEON_CLIPBOARD_HOOK_INSTALLED__) return;
+  window.__NEON_CLIPBOARD_HOOK_INSTALLED__ = true;
 
-  const MSG_SOURCE_CONTENT = 'ARGON_BRIDGE_CONTENT';
-  const MSG_SOURCE_MAIN = 'ARGON_BRIDGE_MAIN';
+  const MSG_SOURCE_CONTENT = 'NEON_BRIDGE_CONTENT';
+  const MSG_SOURCE_MAIN = 'NEON_BRIDGE_MAIN';
   const ARM_TIMEOUT_MS = 4000; // 4秒自动卸弹防死锁
 
   const state = {
@@ -18,7 +18,7 @@
     timer: null,
   };
 
-  function disarm(reason = 'normal') {
+  function disarm() {
     if (state.timer) {
       clearTimeout(state.timer);
       state.timer = null;
@@ -30,11 +30,11 @@
   }
 
   function emitCaptured(text, method) {
-    const reqId = disarm('captured');
+    const reqId = disarm();
     window.postMessage(
       {
         source: MSG_SOURCE_MAIN,
-        type: 'ARGON_CLIPBOARD_CAPTURED',
+        type: 'NEON_CLIPBOARD_CAPTURED',
         reqId,
         method,
         payload: String(text ?? ''),
@@ -52,19 +52,19 @@
 
     const { type, reqId } = event.data;
 
-    if (type === 'ARGON_CLIPBOARD_ARM') {
-      disarm('re-arm');
+    if (type === 'NEON_CLIPBOARD_ARM') {
+      disarm();
       state.armed = true;
       state.reqId = reqId;
 
       // 4秒自动卸弹看门狗：防止点击失效后污染用户后续手动 Ctrl+C
       state.timer = setTimeout(() => {
         if (state.armed && state.reqId === reqId) {
-          disarm('timeout');
+          disarm();
           window.postMessage(
             {
               source: MSG_SOURCE_MAIN,
-              type: 'ARGON_CLIPBOARD_TIMEOUT',
+              type: 'NEON_CLIPBOARD_TIMEOUT',
               reqId,
             },
             window.location.origin
@@ -76,13 +76,13 @@
       window.postMessage(
         {
           source: MSG_SOURCE_MAIN,
-          type: 'ARGON_CLIPBOARD_ARM_ACK',
+          type: 'NEON_CLIPBOARD_ARM_ACK',
           reqId,
         },
         window.location.origin
       );
-    } else if (type === 'ARGON_CLIPBOARD_DISARM') {
-      disarm('manual_disarm');
+    } else if (type === 'NEON_CLIPBOARD_DISARM') {
+      disarm();
     }
   });
 

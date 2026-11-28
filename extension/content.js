@@ -1,17 +1,17 @@
 /**
- * Argon Bridge v3.2.0 - Content Script for https://gemini.google.com/*
+ * Neon Bridge v4.0.0 - Content Script for https://gemini.google.com/*
  * Full-Duplex Autonomous Agent Bus, Zero-Touch Clipboard, O(1) Watchdog & Entropy Guard
  * Features:
  * 1. Top-right HUD displaying connection state + active [Project <-> Chat ID] badge
  * 2. Automatic waiting for rich-textarea readiness after session switching
  * 3. In-page "New Chat" trigger if needed + URL Chat ID harvesting (/app/<chatId>)
  * 4. Dual-engine clean Markdown extraction (Clipboard hook + DOM serializer)
- * 5. Angular CDK / Material 3 工业级零死角双锁 (Argon + High) 与五级浮层清退引擎
+ * 5. Angular CDK / Material 3 工业级零死角双锁 (Neon + High) 与五级浮层清退引擎
  */
 
 (function () {
-  if (window.__ARGON_BRIDGE_INJECTED__) return;
-  window.__ARGON_BRIDGE_INJECTED__ = true;
+  if (window.__NEON_BRIDGE_INJECTED__) return;
+  window.__NEON_BRIDGE_INJECTED__ = true;
 
   let bgPort = null;
   let isProcessingTask = false;
@@ -26,8 +26,8 @@
   // =========================================================================
   // 1. MAIN World 零触剪贴板协议常量 (Zero-Touch Clipboard Interception)
   // =========================================================================
-  const MSG_SOURCE_CONTENT = 'ARGON_BRIDGE_CONTENT';
-  const MSG_SOURCE_MAIN = 'ARGON_BRIDGE_MAIN';
+  const MSG_SOURCE_CONTENT = 'NEON_BRIDGE_CONTENT';
+  const MSG_SOURCE_MAIN = 'NEON_BRIDGE_MAIN';
 
   // =========================================================================
   // 2. 右上角悬浮状态窗 (含当前绑定项目与 Chat ID 显示)
@@ -43,10 +43,10 @@
   };
 
   function createFloatingHud() {
-    if (document.getElementById('argon-bridge-hud-host')) return;
+    if (document.getElementById('neon-bridge-hud-host')) return;
 
     const host = document.createElement('div');
-    host.id = 'argon-bridge-hud-host';
+    host.id = 'neon-bridge-hud-host';
     host.style.cssText =
       'position: fixed; top: 14px; right: 18px; z-index: 2147483647; font-family: system-ui, -apple-system, sans-serif;';
     const shadow = host.attachShadow({ mode: 'open' });
@@ -168,8 +168,8 @@
         <span class="status-dot STANDBY" id="dot"></span>
         <div class="text-col">
           <div class="title-row">
-            <span class="title" id="title">Argon Bridge</span>
-            <span class="version-badge">v3.2.0</span>
+            <span class="title" id="title">Neon Bridge</span>
+            <span class="version-badge">v4.0.0</span>
             <span class="project-badge" id="badge">${initialChatId ? '#' + initialChatId.slice(0, 8) : 'New Chat'}</span>
           </div>
           <span class="detail" id="detail">初始化中...</span>
@@ -191,13 +191,13 @@
 
     if (hudState.newChatBtn) {
       hudState.newChatBtn.addEventListener('click', async () => {
-        updateHud('WORKING', 'Argon Bridge: 正在重置', '正在开启全新干净会话释放 DOM 内存...');
+        updateHud('WORKING', 'Neon Bridge: 正在重置', '正在开启全新干净会话释放 DOM 内存...');
         await ensureCleanNewChatIfRequired(true);
       });
     }
 
     hudState.reconnectBtn.addEventListener('click', () => {
-      updateHud('CONNECTING', 'Argon Bridge: 重连中', '正在连接 ws://127.0.0.1:17420...');
+      updateHud('CONNECTING', 'Neon Bridge: 重连中', '正在连接 ws://127.0.0.1:17420...');
       if (bgPort) {
         try {
           bgPort.postMessage({ type: 'FORCE_RECONNECT' });
@@ -229,7 +229,7 @@
   // =========================================================================
   function connectToBackground() {
     try {
-      bgPort = chrome.runtime.connect({ name: 'argon-keepalive-port' });
+      bgPort = chrome.runtime.connect({ name: 'neon-keepalive-port' });
 
       bgPort.onMessage.addListener((msg) => {
         if (!msg || !msg.type) return;
@@ -237,18 +237,18 @@
         if (msg.type === 'BRIDGE_STATE') {
           if (isProcessingTask && msg.state !== 'ERROR') return;
           const labelMap = {
-            STANDBY: 'Argon Bridge: 待命',
-            CONNECTED: 'Argon Bridge: 已连接',
-            CONNECTING: 'Argon Bridge: 连接中',
-            WORKING: 'Argon Bridge: 运行中',
-            ERROR: 'Argon Bridge: 异常',
+            STANDBY: 'Neon Bridge: 待命',
+            CONNECTED: 'Neon Bridge: 已连接',
+            CONNECTING: 'Neon Bridge: 连接中',
+            WORKING: 'Neon Bridge: 运行中',
+            ERROR: 'Neon Bridge: 异常',
           };
-          updateHud(msg.state, labelMap[msg.state] || 'Argon Bridge v2', msg.detail || '');
+          updateHud(msg.state, labelMap[msg.state] || 'Neon Bridge v4', msg.detail || '');
           return;
         }
 
-        if (msg.type === 'ASK_ARGON') {
-          handleAskArgonRequest(msg);
+        if (msg.type === 'ASK_NEON' || msg.type === 'ASK_ARGON') {
+          handleAskNeonRequest(msg);
         }
       });
 
@@ -262,8 +262,8 @@
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg && msg.type === 'ASK_ARGON') {
-      handleAskArgonRequest(msg);
+    if (msg && (msg.type === 'ASK_NEON' || msg.type === 'ASK_ARGON')) {
+      handleAskNeonRequest(msg);
     }
   });
 
@@ -510,13 +510,30 @@
   }
 
     // =========================================================================
-  // 4. Google Gemini (Angular CDK / Material Menu) 工业级零死角菜单控制与双锁引擎 (v3.2.0)
+  // 4. Google Gemini (Angular CDK / Material Menu) 工业级零死角菜单控制与双锁引擎 (v4.0.0)
   //    依据首席架构师审查报告：宿主定位收敛 + 拟真事件流 + 状态双重校验 + 五级递进式浮层彻底清退
   // =========================================================================
-  const DEFAULT_TARGET_MODEL_KEYWORDS = ['argon', '4 argon', 'gemini 4', 'pro', 'advanced', 'deep think'];
+  const DEFAULT_TARGET_MODEL_KEYWORDS = ['neon', '4 neon', 'gemini neon', 'neno', '4 neno', 'gemini 4'];
+
+  function buildTargetModelKeywords(preferredModel) {
+    const raw = (preferredModel || '').trim().toLowerCase();
+    const list = [];
+    if (raw) {
+      list.push(raw);
+      if (raw === 'neon' || raw === '4 neon') {
+        list.push('neon', '4 neon', 'gemini neon', 'neno', '4 neno');
+      } else if (raw === 'neno' || raw === '4 neno') {
+        list.push('neno', '4 neno', 'neon', '4 neon', 'gemini neon');
+      }
+    }
+    for (const kw of DEFAULT_TARGET_MODEL_KEYWORDS) {
+      if (!list.includes(kw)) list.push(kw);
+    }
+    return list;
+  }
 
   /**
-   * 1. 基础可见性与几何校验（依据 Argon 规范，严防 0 尺寸/不可见元素）
+   * 1. 基础可见性与几何校验（依据 Neon 规范，严防 0 尺寸/不可见元素）
    */
   function isVisible(el) {
     if (!el || !(el instanceof Element) || !el.isConnected) return false;
@@ -895,16 +912,16 @@
   }
 
   // =========================================================================
-  // 3.5 官方高阶额度耗尽与退火冷却管理器 (Argon Quota & Backoff Manager)
+  // 3.5 官方高阶额度耗尽与退火冷却管理器 (Neon Quota & Backoff Manager)
   // =========================================================================
-  let isArgonQuotaExhausted = false;
+  let isNeonQuotaExhausted = false;
   let quotaExhaustedDetectedAt = 0;
   const QUOTA_COOLDOWN_MS = 2 * 60 * 60 * 1000; // 冷却期 2 小时
 
-  function checkArgonQuotaExhausted() {
-    if (isArgonQuotaExhausted) {
+  function checkNeonQuotaExhausted() {
+    if (isNeonQuotaExhausted) {
       if (Date.now() - quotaExhaustedDetectedAt > QUOTA_COOLDOWN_MS) {
-        isArgonQuotaExhausted = false;
+        isNeonQuotaExhausted = false;
         return false;
       }
       return true;
@@ -912,13 +929,13 @@
     return false;
   }
 
-  function setArgonQuotaExhausted(exhausted = true, reason = '') {
-    isArgonQuotaExhausted = exhausted;
+  function setNeonQuotaExhausted(exhausted = true, reason = '') {
+    isNeonQuotaExhausted = exhausted;
     quotaExhaustedDetectedAt = exhausted ? Date.now() : 0;
     if (exhausted) {
       updateHud(
         'STANDBY',
-        'Argon 额度已用尽 (冷却中)',
+        'Neon 额度已用尽 (冷却中)',
         reason || '官方使用限额已满，需等待数小时 · 本地执行官无缝接管',
         'QUOTA ⏳'
       );
@@ -1075,7 +1092,7 @@
       for (const btn of btns) {
         if (!isVisible(btn)) continue;
         const desc = getElementDescriptor(btn);
-        if (/flash|argon|pro|advanced|gemini|\d\.\d/i.test(desc)) {
+        if (/flash|neon|neno|argon|pro|advanced|gemini|\d\.\d/i.test(desc)) {
           return btn;
         }
       }
@@ -1091,7 +1108,7 @@
       if (
         text.length > 0 &&
         text.length <= 32 &&
-        /\b(flash|argon|pro|advanced|deep\s*think)\b/i.test(text)
+        /\b(flash|neon|neno|argon|pro|advanced|deep\s*think)\b/i.test(text)
       ) {
         return btn;
       }
@@ -1103,13 +1120,13 @@
   let sessionHighThinkingLockedChatId = null;
 
   /**
-   * 检查底部模型药丸是否在界面上真正显式展示了独立思考档位标签（极少数 UI 变体会直接渲染 "Argon · 高"）
-   * 注意：绝不可盲目匹配 aria 中的 "高级"，因为 "高级模型" 属于 Pro/Argon 模型本身的定语，绝非思考档位！
+   * 检查底部模型药丸是否在界面上真正显式展示了独立思考档位标签（极少数 UI 变体会直接渲染 "Neon · 高"）
+   * 注意：绝不可盲目匹配 aria 中的 "高级"，因为 "高级模型" 属于 Pro/Neon 模型本身的定语，绝非思考档位！
    */
   function isModelPillShowingExplicitHigh(btn) {
     if (!btn) return false;
     const clean = getCleanElementText(btn);
-    // 仅当可见文本明确以 "高" 或 "High" 作为独立词/后缀呈现时才有效（如 "Argon 高"、"Argon · 高"、"Argon High"）
+    // 仅当可见文本明确以 "高" 或 "High" 作为独立词/后缀呈现时才有效（如 "Neon 高"、"Neon · 高"、"Neon High"）
     if (/(\b(low|medium|minimal)\b|低|中)/i.test(clean)) return false;
     return /(\s|·|-|\()+(high|高)(\)|\s|$)/i.test(clean) || /^(高|high)$/i.test(clean);
   }
@@ -1130,8 +1147,8 @@
 
       // 1. 绝对排除所有主模型选项（绝不可让 3.1 Pro 高级推理劫持触发器！）
       if (
-        /\b(3\.1|3\.5|3\.8|4\s*argon|pro|flash|lite|argon|ultra)\b/i.test(text) ||
-        /\b(3\.1|3\.5|3\.8|4\s*argon|pro|flash|lite|argon|ultra)\b/i.test(aria) ||
+        /\b(3\.1|3\.5|3\.8|4\s*neon|4\s*neno|4\s*argon|pro|flash|lite|neon|neno|argon|hydrogen|helium|ultra)\b/i.test(text) ||
+        /\b(3\.1|3\.5|3\.8|4\s*neon|4\s*neno|4\s*argon|pro|flash|lite|neon|neno|argon|hydrogen|helium|ultra)\b/i.test(aria) ||
         /高级推理|复杂任务|极速回答|全方位帮助/i.test(text) ||
         /高级推理|复杂任务|极速回答|全方位帮助/i.test(raw)
       ) {
@@ -1163,7 +1180,7 @@
   }
 
   /**
-   * 在主模型菜单中查找目标主模型项（如 "4 Argon / 复杂任务"）
+   * 在主模型菜单中查找目标主模型项（如 "4 Neon / 复杂任务"）
    */
   function findTargetModelOptionInOverlay(targetKeywords) {
     const container = document.querySelector('.cdk-overlay-container') || document.body;
@@ -1191,7 +1208,7 @@
             };
           } else {
             // 选项存在但被官方置灰禁用 -> 确诊官方额度耗尽！
-            setArgonQuotaExhausted(true, 'Argon 选项被官方置灰禁用（当前周期额度已达上限）');
+            setNeonQuotaExhausted(true, `${getCleanElementText(item) || 'Neon'} 选项被官方置灰禁用（当前周期额度已达上限）`);
             return {
               element: item,
               matchedKeyword: keyword,
@@ -1234,7 +1251,7 @@
     }
 
     if (!highHost) {
-      console.warn('[Argon-Bridge] 未在二级子菜单中定位到「高 / 超级详尽」选项');
+      console.warn('[Neon-Bridge] 未在二级子菜单中定位到「高 / 超级详尽」选项');
       return false;
     }
 
@@ -1255,18 +1272,16 @@
 
   /**
    * 核心预检与双重锁定总控流水线：
-   * 1. 确保主模型锁定为 4 Argon
+   * 1. 确保主模型锁定为 4 Neon (兼容 Neno)
    * 2. 确保二级子菜单“思考等级”锁定为“高 / 超级详尽”
    * 3. 彻底清空所有 CDK Overlay 浮层
    */
-  async function ensureTargetModelAndThinking(preferredModel = 'Argon', preferredThinkingTier = 'high') {
-    const targetModelKeywords = preferredModel
-      ? [preferredModel.toLowerCase(), ...DEFAULT_TARGET_MODEL_KEYWORDS]
-      : DEFAULT_TARGET_MODEL_KEYWORDS;
+  async function ensureTargetModelAndThinking(preferredModel = 'Neon', preferredThinkingTier = 'high') {
+    const targetModelKeywords = buildTargetModelKeywords(preferredModel);
     const targetTier = (preferredThinkingTier || 'high').toLowerCase();
 
-    if (checkArgonQuotaExhausted()) {
-      throw new Error('[QUOTA_EXHAUSTED] 云端 Gemini 4 Argon 官方额度已耗尽（需等待几小时重置）。已触发自动退火，请由本地执行官接管解答。');
+    if (checkNeonQuotaExhausted()) {
+      throw new Error('[QUOTA_EXHAUSTED] 云端 Gemini 4 Neon 官方额度已耗尽（需等待几小时重置）。已触发自动退火，请由本地执行官接管解答。');
     }
 
     let finalModelLabel = preferredModel;
@@ -1279,7 +1294,8 @@
       }
 
       const initialBtnText = getCleanElementText(switcherBtn);
-      const isModelAlreadyTarget = initialBtnText.toLowerCase().includes(targetModelKeywords[0]);
+      const lowerPill = initialBtnText.toLowerCase();
+      const isModelAlreadyTarget = targetModelKeywords.slice(0, 4).some((kw) => lowerPill.includes(kw));
       const currentCid = getCurrentChatIdFromUrl();
 
       // 会话级放行检查：只有当此会话在页面运行时中已经被成功锁过 High，或者按钮文本明确带 "高" 时才放行
@@ -1298,7 +1314,7 @@
       }
 
       // ---------------------------------------------------------------------
-      // Pass 1：打开模型菜单，确保主模型切换至 4 Argon
+      // Pass 1：打开模型菜单，确保主模型切换至 4 Neon
       // ---------------------------------------------------------------------
       reportStatus(
         `正在对齐模型与思考深度 (${preferredModel} / ${targetTier.toUpperCase()})...`,
@@ -1319,7 +1335,7 @@
       if (modelOpt) {
         if (modelOpt.quotaExhausted) {
           await closeActiveOverlays();
-          throw new Error('[QUOTA_EXHAUSTED] 云端 Gemini 4 Argon 官方额度已耗尽（选项已被官方禁用，需等待数小时重置）。已自动触发退火保护，请由本地执行官接管。');
+          throw new Error('[QUOTA_EXHAUSTED] 云端 Gemini 4 Neon 官方额度已耗尽（选项已被官方禁用，需等待数小时重置）。已自动触发退火保护，请由本地执行官接管。');
         }
         if (!modelOpt.alreadySelected) {
           reportStatus('切换主模型', `选中目标模型 [${modelOpt.fullText}]...`);
@@ -1327,6 +1343,9 @@
           await sleep(400);
         }
         finalModelLabel = modelOpt.fullText || preferredModel;
+      } else {
+        console.warn('[Neon-Bridge] 未能在菜单中命中目标模型关键词:', targetModelKeywords);
+        reportStatus('⚠️ 模型切换提示', `菜单未匹配到 [${preferredModel}]，尝试以当前模型继续...`);
       }
 
       // ---------------------------------------------------------------------
@@ -1364,7 +1383,10 @@
         sessionHighThinkingLockedChatId = currentCid;
       }
     } catch (err) {
-      console.warn('[Argon-Bridge] Model/Thinking lock warning:', err);
+      if (err && String(err.message || err).includes('[QUOTA_EXHAUSTED]')) {
+        throw err;
+      }
+      console.warn('[Neon-Bridge] Model/Thinking lock warning:', err);
     } finally {
       // ---------------------------------------------------------------------
       // Pass 3：五级递进式浮层彻底清退，确保 100% 物理消失
@@ -1588,11 +1610,11 @@
         const stopVisible = isStopButtonVisible();
 
         const responses = getModelResponseElements();
-        const unhandledResponses = responses.filter((res) => !res.hasAttribute('data-argon-existing'));
+        const unhandledResponses = responses.filter((res) => !res.hasAttribute('data-neon-existing'));
         if (unhandledResponses.length === 0) {
           if (stopVisible) {
             generationStarted = true;
-            reportStatus(`Argon 正在思考 [${projectName}]`, '云端准备中 (Stop 按钮已激活)...');
+            reportStatus(`Neon 正在思考 [${projectName}]`, '云端准备中 (Stop 按钮已激活)...');
             // 如果 Stop 按钮亮起转圈已超 35 秒，但服务端连一个回复气泡容器都还没创建（Google 云端死锁 / 历史上下文过大超时）：
             if (Date.now() - startTime > 35000) {
               const stopBtn = findStopButton();
@@ -1602,7 +1624,7 @@
               throw new Error(
                 `[SESSION_OVERLOAD] Google 官方云端流式断流/超时（转圈超 35s 未创建回复气泡）。\n` +
                 `根本原因：当前项目会话积累了过多历史长文本（超 5 万 DOM 节点），导致 Google 服务端推理上下文超载或死锁。\n` +
-                `插件已自动点击停止按钮重置状态。强烈建议执行: node ask_argon.js --new-chat "你的问题" 开启极速新会话！`
+                `插件已自动点击停止按钮重置状态。强烈建议执行: node ask_neon.js --new-chat "你的问题" 开启极速新会话！`
               );
             }
           } else {
@@ -1628,7 +1650,7 @@
             ) ||
             /(超出.*?能力范围|无法协助处理此类|无法满足这一请求|没法帮到你|beyond my capabilities)/i.test(prefixText)
           ) {
-            throw new Error(`[SAFETY_REFUSAL] Argon 拒答: ${prefixText.slice(0, 80)}`);
+            throw new Error(`[SAFETY_REFUSAL] Neon 拒答: ${prefixText.slice(0, 80)}`);
           }
         }
 
@@ -1636,7 +1658,7 @@
           if (stopVisible || currentLength > 0) {
             generationStarted = true;
             lastProgressTime = Date.now();
-            reportStatus(`Argon 正在思考/回复 [${projectName}]`, '已检测到生成状态');
+            reportStatus(`Neon 正在思考/回复 [${projectName}]`, '已检测到生成状态');
           }
           continue;
         }
@@ -1684,7 +1706,7 @@
 
       // 超时兜底：若已有实质性模型回复（例如长文本推演），优先返回已有成果
       const fallbackResponses = getModelResponseElements();
-      const fallbackUnhandled = fallbackResponses.filter((res) => !res.hasAttribute('data-argon-existing'));
+      const fallbackUnhandled = fallbackResponses.filter((res) => !res.hasAttribute('data-neon-existing'));
       if (fallbackUnhandled.length > 0) {
         const candidate = fallbackUnhandled[fallbackUnhandled.length - 1];
         if ((candidate.textContent || '').length > 200) {
@@ -1692,7 +1714,7 @@
         }
       }
 
-      throw new Error('等待 Gemini 4 Argon 生成回复超时。请确认网页端未处于卡顿或遮罩状态。');
+      throw new Error('等待 Gemini 4 Neon 生成回复超时。请确认网页端未处于卡顿或遮罩状态。');
     } finally {
       // 循环结束无常驻资源需释放
     }
@@ -1957,7 +1979,7 @@
       return { text: extractDomFallback(activeTurnNode), source: 'DOM_FALLBACK_NO_BTN' };
     }
 
-    const reqId = `argon_clip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const reqId = `neon_clip_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
     return new Promise((resolve) => {
       let settled = false;
@@ -1965,7 +1987,7 @@
       const cleanup = () => {
         window.removeEventListener('message', onMessage);
         window.postMessage(
-          { source: MSG_SOURCE_CONTENT, type: 'ARGON_CLIPBOARD_DISARM', reqId },
+          { source: MSG_SOURCE_CONTENT, type: 'NEON_CLIPBOARD_DISARM', reqId },
           window.location.origin
         );
       };
@@ -1982,16 +2004,16 @@
         if (event.source !== window || !event.data || event.data.source !== MSG_SOURCE_MAIN) return;
         if (event.data.reqId !== reqId) return;
 
-        if (event.data.type === 'ARGON_CLIPBOARD_ARM_ACK') {
+        if (event.data.type === 'NEON_CLIPBOARD_ARM_ACK') {
           // 收到 MAIN World 装填完毕确认后，立即触发原生复制按钮点击（彻底消除竞态）
           copyBtn.click();
-        } else if (event.data.type === 'ARGON_CLIPBOARD_CAPTURED') {
+        } else if (event.data.type === 'NEON_CLIPBOARD_CAPTURED') {
           if (settled) return;
           settled = true;
           clearTimeout(safetyTimer);
           cleanup();
           resolve({ text: event.data.payload, source: `CLIPBOARD_HOOK (${event.data.method})` });
-        } else if (event.data.type === 'ARGON_CLIPBOARD_TIMEOUT') {
+        } else if (event.data.type === 'NEON_CLIPBOARD_TIMEOUT') {
           if (settled) return;
           settled = true;
           clearTimeout(safetyTimer);
@@ -2006,7 +2028,7 @@
       window.postMessage(
         {
           source: MSG_SOURCE_CONTENT,
-          type: 'ARGON_CLIPBOARD_ARM',
+          type: 'NEON_CLIPBOARD_ARM',
           reqId,
         },
         window.location.origin
@@ -2032,7 +2054,7 @@
       const lastTurnBeforeSubmit = allTurns.length > 0 ? allTurns[allTurns.length - 1] : null;
 
       if (lastTurnBeforeSubmit) {
-        lastTurnBeforeSubmit.setAttribute('data-argon-anchor-tail', 'true');
+        lastTurnBeforeSubmit.setAttribute('data-neon-anchor-tail', 'true');
       }
 
       return {
@@ -2102,7 +2124,7 @@
     async waitForResponseComplete(activeTurnNode, anchor, options = {}) {
       const {
         pollIntervalMs = 350,
-        maxWaitMs = 420000, // 支持 Argon High 深度长文本推理
+        maxWaitMs = 585000, // 支持 Neon High 深度长文本推理
         quiescenceTicksRequired = 3, // 连续 3 个 Tick 字数稳定且按钮就绪才算完成
         onStreamProgress = null,
       } = options;
@@ -2189,13 +2211,13 @@
         }
       }
 
-      throw new Error('WATCHDOG_STREAM_TIMEOUT: 云端 Argon 响应超时');
+      throw new Error('WATCHDOG_STREAM_TIMEOUT: 云端 Neon 响应超时');
     }
   }
 
   let currentActiveTaskId = null;
 
-  async function handleAskArgonRequest(task) {
+  async function handleAskNeonRequest(task) {
     if (isProcessingTask) {
       if (task.requestId && task.requestId === currentActiveTaskId) {
         return;
@@ -2203,7 +2225,7 @@
       sendMessageToBackground({
         type: 'ERROR',
         requestId: task.requestId,
-        error: '当前页面正在执行另一个 Argon 提问任务，请稍候重试。',
+        error: '当前页面正在执行另一个 Neon 提问任务，请稍候重试。',
       });
       return;
     }
@@ -2211,7 +2233,7 @@
     isProcessingTask = true;
     currentActiveTaskId = task.requestId;
     const projectName = task.projectName || 'default';
-    const targetModel = task.model || 'Argon';
+    const targetModel = task.model || 'Neon';
     const targetThinking = task.thinkingLevel || 'high';
 
     try {
@@ -2223,7 +2245,7 @@
         await waitForInputReady(10000);
       }
 
-      // 执行“模型 (Argon) + 思考深度 (High)”双重预检与自动锁定
+      // 执行“模型 (Neon) + 思考深度 (High)”双重预检与自动锁定
       const lockResult = await ensureTargetModelAndThinking(targetModel, targetThinking);
 
       const activeCid = getCurrentChatIdFromUrl();
@@ -2246,7 +2268,7 @@
       await injectPromptAndSend(task.prompt);
       reportStatus(
         `已发送 [${projectName}] 提问`,
-        `等待 Gemini 4 Argon (${targetThinking.toUpperCase()}) 深度推理与回复...`,
+        `等待 Gemini 4 Neon (${targetThinking.toUpperCase()}) 深度推理与回复...`,
         badgeLabel
       );
 
@@ -2272,10 +2294,10 @@
 
       // 5. 在局部子树内执行高能效看门狗轮询，配合 CoT 遥测锁与四重门禁校验
       const { status, telemetry } = await watchdog.waitForResponseComplete(latestResponseNode, anchor, {
-        maxWaitMs: 420000,
+        maxWaitMs: task.timeoutMs ? Math.max(420000, task.timeoutMs - 15000) : 585000,
         onStreamProgress: ({ chars, hasCoT }) => {
           reportStatus(
-            hasCoT ? `Argon 正在深度思考 [${projectName}]` : `正在接收 [${projectName}] 回复...`,
+            hasCoT ? `Neon 正在深度思考 [${projectName}]` : `正在接收 [${projectName}] 回复...`,
             `已生成约 ${chars} 字符${hasCoT ? ' (CoT 思考块已激活)' : ''}`,
             badgeLabel
           );
@@ -2317,12 +2339,12 @@
 
       updateHud(
         'CONNECTED',
-        `Argon Bridge: [${projectName}] 已完成`,
+        `Neon Bridge: [${projectName}] 已完成`,
         `已回传 ${markdown.length} 字符 (${source} · ${thinkingStatusTag})`,
         finalBadge
       );
     } catch (err) {
-      updateHud('ERROR', `Argon Bridge: [${projectName}] 失败`, err.message || '未知错误');
+      updateHud('ERROR', `Neon Bridge: [${projectName}] 失败`, err.message || '未知错误');
       sendMessageToBackground({
         type: 'ERROR',
         requestId: task.requestId,
@@ -2344,25 +2366,25 @@
       const desc = getElementDescriptor(switcherBtn).toLowerCase();
 
       if (desc.includes('lite') || desc.includes('flash-lite')) {
-        if (checkArgonQuotaExhausted()) {
+        if (checkNeonQuotaExhausted()) {
           updateHud(
             'STANDBY',
-            'Argon 额度冷却中 (当前 Flash-Lite)',
+            'Neon 额度冷却中 (当前 Flash-Lite)',
             '官方额度已满 · 本地模型无缝接管中',
             'QUOTA ⏳'
           );
         }
-      } else if (desc.includes('argon') || desc.includes('4 argon') || desc.includes('pro')) {
-        isArgonQuotaExhausted = false;
+      } else if (/\b(neon|neno)\b|4\s*(neon|neno)/i.test(desc)) {
+        isNeonQuotaExhausted = false;
       }
 
       // 会话过长探测（DOM 膨胀预警）：若当前会话回复卡片 >= 12，且未在提问中，在 HUD 提示优化
       const responseCount = getModelResponseElements().length;
-      if (responseCount >= 12 && !isArgonQuotaExhausted) {
+      if (responseCount >= 12 && !isNeonQuotaExhausted) {
         const cid = getCurrentChatIdFromUrl();
         updateHud(
           'STANDBY',
-          'Argon Bridge: 待命中',
+          'Neon Bridge: 待命中',
           `当前会话已积累 ${responseCount} 条对话 (DOM 较重)，建议点击“新开会话”`,
           cid ? `#${cid.slice(0, 6)} ⚠️` : 'OVERLOAD ⚠️'
         );

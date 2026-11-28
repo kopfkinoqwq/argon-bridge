@@ -1,5 +1,5 @@
 /**
- * Argon Bridge v2.3.0 - Background Service Worker & Stateful Session Router
+ * Neon Bridge v4.0.0 - Background Service Worker & Stateful Session Router
  * Handles:
  * 1. Persistent WebSocket link to ws://127.0.0.1:17420
  * 2. 1:1 Project-to-Chat Tab Routing (multi-tab matching or single-tab URL switching)
@@ -8,7 +8,7 @@
 
 const WS_URL = 'ws://127.0.0.1:17420';
 const RECONNECT_INTERVAL_MS = 1500;
-const ALARM_NAME = 'argon-bridge-reconnect-alarm';
+const ALARM_NAME = 'neon-bridge-reconnect-alarm';
 
 let ws = null;
 let isConnecting = false;
@@ -93,7 +93,7 @@ function connectWebSocket(force = false) {
         socket.send(
           JSON.stringify({
             type: 'HELLO',
-            client: 'argon-bridge-mv3-v2',
+            client: 'neon-bridge-mv3-v4',
             timestamp: Date.now(),
           })
         );
@@ -115,7 +115,7 @@ function connectWebSocket(force = false) {
         return;
       }
 
-      if (data.type === 'ASK_ARGON') {
+      if (data.type === 'ASK_NEON' || data.type === 'ASK_ARGON') {
         await routeAndExecuteTask(data);
       } else if (data.type === 'GET_LATEST_RESPONSE') {
         await extractLatestResponseFromTab(data);
@@ -127,7 +127,7 @@ function connectWebSocket(force = false) {
     socket.onclose = () => {
       isConnecting = false;
       ws = null;
-      broadcastWsState('STANDBY', '待命：等待本地运行 ask_argon.js');
+      broadcastWsState('STANDBY', '待命：等待本地运行 ask_neon.js');
       scheduleReconnect();
     };
 
@@ -363,7 +363,7 @@ async function extractLatestResponseFromTab(taskPayload) {
       if (res.error) {
         sendToLocalCli({ type: 'ERROR', requestId: taskPayload.requestId, error: res.error });
       } else {
-        const statusPrefix = res.isGenerating ? '> 🧠 [Argon 仍在云端深度思考生成中，尚未完工...]\n\n' : '';
+        const statusPrefix = res.isGenerating ? '> 🧠 [Neon 仍在云端深度思考生成中，尚未完工...]\n\n' : '';
         sendToLocalCli({
           type: 'RESPONSE',
           requestId: taskPayload.requestId,
@@ -390,9 +390,8 @@ async function extractLatestResponseFromTab(taskPayload) {
   }
 }
 
-// 监听来自 content.js 的长连接
 // 监听单页路由跳转与标签页更新，解决 Angular SPA 单页跳转不触发 onConnect 的问题
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (pendingNavigationTask && pendingNavigationTask.tabId === tabId) {
     if (changeInfo.status === 'complete' || (changeInfo.url && pendingNavigationTask.taskPayload.chatId && changeInfo.url.includes(pendingNavigationTask.taskPayload.chatId))) {
       const taskToRun = pendingNavigationTask.taskPayload;
@@ -404,8 +403,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
+// 监听来自 content.js 的长连接
 chrome.runtime.onConnect.addListener((port) => {
-  if (port.name !== 'argon-keepalive-port') return;
+  if (port.name !== 'neon-keepalive-port' && port.name !== 'argon-keepalive-port') return;
 
   const tabId = port.sender && port.sender.tab ? port.sender.tab.id : null;
   if (tabId) {
@@ -416,7 +416,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.postMessage({
     type: 'BRIDGE_STATE',
     state: isConnected ? 'CONNECTED' : 'STANDBY',
-    detail: isConnected ? '已连接本地 CLI (17420)' : '待命：等待本地运行 ask_argon.js',
+    detail: isConnected ? '已连接本地 CLI (17420)' : '待命：等待本地运行 ask_neon.js',
     timestamp: Date.now(),
   });
 
@@ -453,15 +453,15 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.type === 'SESSION_BOUND') {
       if (msg.projectKey && msg.chatId) {
         try {
-          const store = await chrome.storage.local.get(['argonSessions']);
-          const sessions = store.argonSessions || {};
+          const store = await chrome.storage.local.get(['neonSessions']);
+          const sessions = store.neonSessions || {};
           sessions[msg.projectKey] = {
             projectName: msg.projectName,
             chatId: msg.chatId,
             chatUrl: msg.chatUrl,
             updatedAt: Date.now(),
           };
-          await chrome.storage.local.set({ argonSessions: sessions });
+          await chrome.storage.local.set({ neonSessions: sessions });
         } catch (_) {}
       }
       sendToLocalCli(msg);
@@ -472,15 +472,15 @@ chrome.runtime.onConnect.addListener((port) => {
       // 将项目与会话映射同步备份至 chrome.storage.local
       if (msg.projectKey && msg.chatId) {
         try {
-          const store = await chrome.storage.local.get(['argonSessions']);
-          const sessions = store.argonSessions || {};
+          const store = await chrome.storage.local.get(['neonSessions']);
+          const sessions = store.neonSessions || {};
           sessions[msg.projectKey] = {
             projectName: msg.projectName,
             chatId: msg.chatId,
             chatUrl: msg.chatUrl,
             updatedAt: Date.now(),
           };
-          await chrome.storage.local.set({ argonSessions: sessions });
+          await chrome.storage.local.set({ neonSessions: sessions });
         } catch (_) {}
       }
       sendToLocalCli(msg);

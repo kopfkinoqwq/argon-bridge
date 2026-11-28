@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Argon Bridge v3.2.0 (Host Resolution, Synthetic Click Flow & 5-Stage Overlay Tear-Down)",
-  "version": "3.2.0",
-  "description": "Argon Bridge v3.2.0: Active deterministic High-Thinking lock, host resolution, coordinate click flow, and 5-stage overlay tear-down",
+  "name": "Neon Bridge v4.0.0 (Gemini 4 Neon Lock, Host Resolution & 5-Stage Overlay Tear-Down)",
+  "version": "4.0.0",
+  "description": "Neon Bridge v4.0.0: Targets Web Gemini Neon (with Neno compatibility), High-Thinking lock, 1:1 Project-to-Chat routing & Zero-Touch Clipboard",
   "permissions": [
     "tabs",
     "scripting",
@@ -37,8 +37,7 @@
       "js": [
         "content.js"
       ],
-      "run_at": "document_idle",
-      "world": "ISOLATED"
+      "run_at": "document_idle"
     }
   ]
 }
